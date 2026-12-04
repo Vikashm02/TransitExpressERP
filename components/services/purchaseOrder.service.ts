@@ -145,3 +145,73 @@ export async function getPurchaseOrderIsTemporary(purchaseOrderId: number): Prom
   if (error || !data) return false;
   return (data as { is_temporary?: unknown }).is_temporary === true;
 }
+
+/* ==========================================================
+   LRs MADE WITH A PO (read-only)
+========================================================== */
+
+export interface PurchaseOrderLrRow {
+  id: string;
+  lrNumber: string;
+  lrDate: string;
+  consignor: string;
+  consignee: string;
+  vehicleNumber: string;
+  from: string;
+  to: string;
+  loadingWeight: number;
+  status: string;
+  entryStatus: string;
+  /** Final and not Cancelled — the LRs the PO's "Used (MT)" adds up. */
+  countsInUsed: boolean;
+}
+
+const PO_LR_COLUMNS =
+  "id, lr_number, lr_date, consignor, consignee, vehicle_number, from_station, to_station, loading_weight, status, entry_status";
+
+function toPoLrRow(row: Record<string, unknown>): PurchaseOrderLrRow {
+  const entryStatus = String(row.entry_status ?? "final");
+  const status = String(row.status ?? "");
+  return {
+    id: String(row.id),
+    lrNumber: String(row.lr_number ?? ""),
+    lrDate: String(row.lr_date ?? ""),
+    consignor: String(row.consignor ?? ""),
+    consignee: String(row.consignee ?? ""),
+    vehicleNumber: String(row.vehicle_number ?? ""),
+    from: String(row.from_station ?? ""),
+    to: String(row.to_station ?? ""),
+    loadingWeight: Number(row.loading_weight ?? 0) || 0,
+    status,
+    entryStatus,
+    countsInUsed: entryStatus === "final" && status !== "Cancelled",
+  };
+}
+
+/**
+ * LRs linked to this PO, plus older LRs that only carry the same PO number
+ * (made before the PO link existed). Read-only; needs LR view permission.
+ */
+export async function getPurchaseOrderLrs(
+  po: Pick<PurchaseOrderRecord, "id" | "poNumber">
+): Promise<{ linked: PurchaseOrderLrRow[]; sameNumberOnly: PurchaseOrderLrRow[] }> {
+  const escaped = po.poNumber.trim().replace(/[\\%_]/g, (c) => `\\${c}`);
+  const [linked, sameNumber] = await Promise.all([
+    supabase.from("lrs").select(PO_LR_COLUMNS).eq("purchase_order_id", po.id).order("lr_date").order("lr_number"),
+    escaped
+      ? supabase
+          .from("lrs")
+          .select(PO_LR_COLUMNS)
+          .is("purchase_order_id", null)
+          .ilike("po_number", escaped)
+          .order("lr_date")
+          .order("lr_number")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (linked.error) throw linked.error;
+  if (sameNumber.error) throw sameNumber.error;
+  return {
+    linked: (linked.data ?? []).map((r) => toPoLrRow(r as Record<string, unknown>)),
+    sameNumberOnly: (sameNumber.data ?? []).map((r) => toPoLrRow(r as Record<string, unknown>)),
+  };
+}

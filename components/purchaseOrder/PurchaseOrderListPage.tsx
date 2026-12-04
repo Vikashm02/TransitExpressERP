@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { exportCsv, formatCreatedOn, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
-import { BadgeCheck, Pencil } from "lucide-react";
+import { BadgeCheck, ListChecks, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 import PageHeader from "@/components/ui/PageHeader";
@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { purchaseOrderUsage, purchaseOrderWarningClass } from "@/lib/purchaseOrderUsage";
 import { purchaseOrderSchema, type PurchaseOrder } from "./purchaseOrder.schema";
+import PurchaseOrderLrsDialog from "./PurchaseOrderLrsDialog";
 import { getPurchaseOrders, getPurchaseOrderParties, getPurchaseOrderCustomers, getPurchaseOrderMaterials, savePurchaseOrder,
   makePurchaseOrderPermanent, type PurchaseOrderRecord, type PurchaseOrderParty } from "@/components/services/purchaseOrder.service";
 
@@ -72,7 +73,10 @@ function TemporaryBadge({ since }: { since: string | null }) {
 }
 
 export default function PurchaseOrderListPage() {
-  const { hasAction } = useAuth();
+  const { hasAction, hasPermission } = useAuth();
+  // "View LRs" lists LRs, so it needs LR view permission (RLS would hide them anyway).
+  const canViewLrs = hasPermission("lr", "view");
+  const [lrsPo, setLrsPo] = useState<PurchaseOrderRecord | null>(null);
   const [rows, setRows] = useState<PurchaseOrderRecord[]>([]);
   const [parties, setParties] = useState<PurchaseOrderParty[]>([]);
   const [materials, setMaterials] = useState<{ id: number; name: string }[]>([]);
@@ -261,10 +265,14 @@ export default function PurchaseOrderListPage() {
     <DataTable columns={columns} data={filtered} rowKey={(r) => r.id} loading={loading} pageSize={10}
       emptyTitle="No purchase orders found" sortable
       getRowClassName={(r) => purchaseOrderWarningClass(r.allottedWeight, r.usedWeight)}
-      actions={canEdit ? [
-        { label: "Make Permanent", icon: BadgeCheck, onClick: openMakePermanent, hidden: (r) => !r.isTemporary },
-        { label: "Edit", icon: Pencil, onClick: (r) => void showForm(r), variant: "outline" },
-      ] : []} />
+      actions={[
+        ...(canViewLrs ? [{ label: "View LRs", icon: ListChecks, onClick: (r: PurchaseOrderRecord) => setLrsPo(r), variant: "outline" as const }] : []),
+        ...(canEdit ? [
+          { label: "Make Permanent", icon: BadgeCheck, onClick: openMakePermanent, hidden: (r: PurchaseOrderRecord) => !r.isTemporary },
+          { label: "Edit", icon: Pencil, onClick: (r: PurchaseOrderRecord) => void showForm(r), variant: "outline" as const },
+        ] : []),
+      ]} />
+    <PurchaseOrderLrsDialog key={lrsPo?.id ?? "none"} po={lrsPo} onOpenChange={(o) => { if (!o) setLrsPo(null); }} />
     <FormDialog open={open} onOpenChange={setOpen} title={editing ? "Edit PO" : "Add PO"} loading={saving}
       footer={<><Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>
         <Button disabled={saving} onClick={() => void save()}>Save PO</Button></>}>
