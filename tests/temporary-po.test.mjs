@@ -55,7 +55,7 @@ test("ordinary PO saves never depend on the new column", () => {
 test("PO Master: type filter, reminder link, Make Permanent only on temporary POs", () => {
   assert.match(page, /label: "PO Type", value: poType/);
   assert.match(page, /get\("type"\)/);
-  assert.match(page, /label: "Make Permanent", icon: BadgeCheck, onClick: openMakePermanent, hidden: \(r\) => !r\.isTemporary/);
+  assert.match(page, /label: "Make Permanent", icon: BadgeCheck, onClick: openMakePermanent, hidden: \(r(: PurchaseOrderRecord)?\) => !r\.isTemporary/);
   assert.match(page, /makePurchaseOrderPermanent\(permanentTarget\.id, number, permanentDate\)/);
   assert.match(page, /Bills already made with the temporary number were not changed/);
 });
