@@ -193,3 +193,30 @@ export async function deleteLorryExpense(id: number): Promise<void> {
 
   if (error) throw error;
 }
+
+/* ==========================================================
+   PAY PENDING ADVANCES (migration 130)
+   Fills only the paid date of the ticked pending advances; the amount
+   typed must equal their total, or nothing is saved.
+========================================================== */
+
+export interface PendingAdvancePayment {
+  expenseId: number;
+  slot: 1 | 2;
+  amount: number;
+}
+
+export async function payPendingAdvances(
+  items: PendingAdvancePayment[],
+  paymentDate: string,
+  amountPaid: number
+): Promise<{ advancesPaid: number; total: number }> {
+  const { data, error } = await supabase.rpc("pay_pending_advances", {
+    p_items: items.map((i) => ({ expense_id: i.expenseId, slot: i.slot, amount: i.amount })),
+    p_payment_date: paymentDate,
+    p_amount: amountPaid,
+  });
+  if (error) throw error;
+  const d = (data ?? {}) as Record<string, unknown>;
+  return { advancesPaid: Number(d.advancesPaid ?? 0), total: Number(d.total ?? 0) };
+}

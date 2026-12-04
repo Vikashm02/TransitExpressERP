@@ -12,6 +12,11 @@
  *   TDS / Other Deduction / ST Chalan /
  *   Final Amount Paid:                   TE unchanged  BP ↓
  *
+ * Pending advance: a Driver Advance 1/2 amount with no date is only PLANNED
+ * (to be paid later, e.g. in the evening's bulk payment). It is not counted
+ * in Total Expenses / Balance Payable / Profit until its date is filled —
+ * pass `driverAdvance1Date` / `driverAdvance2Date` to apply this.
+ *
  * TDS: `tdsPercentage` is 0 (NIL) or 1 (1% of lorryHireAmount).
  * Balance Paid On is a date only — not used in calculations.
  */
@@ -20,6 +25,9 @@ export interface LorrySettlementInput {
   /** Driver Advance 1 (existing `driverAdvance` column). */
   driverAdvance?: number;
   driverAdvance2?: number;
+  /** Paid dates. When given (even ""), an advance without a date is pending and not counted. */
+  driverAdvance1Date?: string | null;
+  driverAdvance2Date?: string | null;
   /** Historical only — hidden from new Financials UI, still applied when present. */
   dieselAdvance?: number;
   loadingCharges?: number;
@@ -48,8 +56,8 @@ export interface LorrySettlementResult {
 export function calculateLorrySettlement(input: LorrySettlementInput): LorrySettlementResult {
   const {
     lorryHireAmount,
-    driverAdvance = 0,
-    driverAdvance2 = 0,
+    driverAdvance1Date,
+    driverAdvance2Date,
     dieselAdvance = 0,
     loadingCharges = 0,
     unloadingCharges = 0,
@@ -62,6 +70,8 @@ export function calculateLorrySettlement(input: LorrySettlementInput): LorrySett
     finalAmountPaid = 0,
     tdsPercentage = 0,
   } = input;
+  const driverAdvance = countedAdvance(input.driverAdvance, driverAdvance1Date);
+  const driverAdvance2 = countedAdvance(input.driverAdvance2, driverAdvance2Date);
 
   const totalExpenses =
     driverAdvance +
@@ -90,6 +100,25 @@ export function calculateLorrySettlement(input: LorrySettlementInput): LorrySett
     finalAmountPaid;
 
   return { totalExpenses, tdsAmount, balancePayable };
+}
+
+/** An advance counts once paid (dated). Without the date argument it always counts (older callers). */
+function countedAdvance(amount: number | undefined, date: string | null | undefined): number {
+  if (date === undefined) return amount ?? 0;
+  return (date ?? "").trim() ? amount ?? 0 : 0;
+}
+
+/** Planned advances still to be paid: amount entered, date empty. */
+export function pendingAdvances(expense: {
+  driverAdvance?: number;
+  driverAdvance1Date?: string | null;
+  driverAdvance2?: number;
+  driverAdvance2Date?: string | null;
+}): { slot: 1 | 2; amount: number }[] {
+  const out: { slot: 1 | 2; amount: number }[] = [];
+  if ((expense.driverAdvance ?? 0) > 0 && !(expense.driverAdvance1Date ?? "").trim()) out.push({ slot: 1, amount: expense.driverAdvance ?? 0 });
+  if ((expense.driverAdvance2 ?? 0) > 0 && !(expense.driverAdvance2Date ?? "").trim()) out.push({ slot: 2, amount: expense.driverAdvance2 ?? 0 });
+  return out;
 }
 
 /** Financials Profit/Loss = Bill Amount − Total Expenses (not Hire). */

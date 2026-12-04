@@ -26,6 +26,8 @@ export interface LorryExpenseListRow extends LorryExpenseRecord {
   balancePayable: number;
   profitLoss: number;
   totalPaid: number;
+  /** Advance amounts entered without a date (planned, not paid yet). */
+  pendingAdvance: number;
 }
 
 interface LorryExpenseTableProps {
