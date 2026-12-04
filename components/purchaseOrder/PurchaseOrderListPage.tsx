@@ -21,7 +21,8 @@ import { purchaseOrderUsage, purchaseOrderWarningClass } from "@/lib/purchaseOrd
 import { purchaseOrderSchema, type PurchaseOrder } from "./purchaseOrder.schema";
 import PurchaseOrderLrsDialog from "./PurchaseOrderLrsDialog";
 import { getPurchaseOrders, getPurchaseOrderParties, getPurchaseOrderCustomers, getPurchaseOrderMaterials, savePurchaseOrder,
-  makePurchaseOrderPermanent, type PurchaseOrderRecord, type PurchaseOrderParty } from "@/components/services/purchaseOrder.service";
+  makePurchaseOrderPermanent, getPurchaseOrderLrs, type PurchaseOrderRecord, type PurchaseOrderParty } from "@/components/services/purchaseOrder.service";
+import { poLrChangePreview, type PoLrChange } from "./poLrChangePreview";
 
 /** Export = PO form fields in form order, then the usage figures shown on the page. */
 const PO_EXPORT_COLUMNS: ExportColumn<PurchaseOrderRecord>[] = [
@@ -97,6 +98,8 @@ export default function PurchaseOrderListPage() {
   const [values, setValues] = useState<PurchaseOrder>(empty);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  /** LR changes a PO edit will make (migration 129), shown before saving. */
+  const [lrChanges, setLrChanges] = useState<{ changes: PoLrChange[]; billed: string[]; data: PurchaseOrder } | null>(null);
   const canCreate = hasAction("purchase_orders", "create");
   const canEdit = hasAction("purchase_orders", "edit");
 
@@ -151,11 +154,34 @@ export default function PurchaseOrderListPage() {
       setErrors(Object.fromEntries(parsed.error.issues.map((issue) => [String(issue.path[0]), issue.message])));
       return;
     }
+    if (editing) {
+      // Show which LRs made with this PO will change, before saving.
+      try {
+        const { linked } = await getPurchaseOrderLrs(editing);
+        const preview = poLrChangePreview(editing, parsed.data, linked, {
+          billingParty: parties.find((p) => p.id === parsed.data.billingPartyId)?.name ?? editing.billingPartyName,
+          consignee: customers.find((c) => c.id === parsed.data.consigneeId)?.name ?? editing.consignee,
+          material: materials.find((m) => m.id === parsed.data.materialId)?.name ?? editing.materialName,
+        });
+        if (preview.changes.length > 0) {
+          setLrChanges({ ...preview, data: parsed.data });
+          return;
+        }
+      } catch (error) {
+        toast.error(getUserFacingError(error, "Could not check the LRs made with this PO. Nothing was saved."));
+        return;
+      }
+    }
+    await persist(parsed.data, 0);
+  }
+
+  async function persist(data: PurchaseOrder, lrCount: number) {
     setSaving(true);
     try {
-      await savePurchaseOrder(editing?.id ?? null, parsed.data);
+      await savePurchaseOrder(editing?.id ?? null, data);
       setOpen(false);
-      toast.success(editing ? "PO updated." : "PO created.");
+      setLrChanges(null);
+      toast.success(editing ? (lrCount > 0 ? `PO updated. ${lrCount} LR${lrCount === 1 ? "" : "s"} updated to match.` : "PO updated.") : "PO created.");
       await refresh();
     } catch (error) {
       const code = (error as { code?: string }).code;
@@ -273,6 +299,38 @@ export default function PurchaseOrderListPage() {
         ] : []),
       ]} />
     <PurchaseOrderLrsDialog key={lrsPo?.id ?? "none"} po={lrsPo} onOpenChange={(o) => { if (!o) setLrsPo(null); }} />
+    <FormDialog open={lrChanges !== null} onOpenChange={(o) => { if (!o && !saving) setLrChanges(null); }} size="lg"
+      title={lrChanges && lrChanges.billed.length > 0 ? "This change can't be saved" : "This will also update LRs made with this PO"}
+      description={lrChanges && lrChanges.billed.length > 0
+        ? `These LRs made with PO ${editing?.poNumber ?? ""} are already billed: ${lrChanges.billed.join(", ")}. Bills are GST documents, so the Billing Party, Consignee, Consignor and Material of this PO can't change. Correct the bill first.`
+        : `Each LR below will be changed to match PO ${editing?.poNumber ?? ""}. Its DC follows. Nothing else on the LRs changes.`}
+      loading={saving} loadingText="Saving..."
+      footer={<><Button variant="outline" disabled={saving} onClick={() => setLrChanges(null)}>{lrChanges && lrChanges.billed.length > 0 ? "Close" : "Back"}</Button>
+        {lrChanges && lrChanges.billed.length === 0 ? (
+          <Button disabled={saving} onClick={() => void persist(lrChanges.data, new Set(lrChanges.changes.map((c) => c.lrNumber)).size)}>
+            Save PO and update {new Set(lrChanges.changes.map((c) => c.lrNumber)).size} LR{new Set(lrChanges.changes.map((c) => c.lrNumber)).size === 1 ? "" : "s"}
+          </Button>
+        ) : null}</>}>
+      {lrChanges ? (
+        <div className="max-h-[50vh] overflow-auto rounded-lg border">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <tr><th className="px-3 py-2">LR No.</th><th className="px-3 py-2">Field</th><th className="px-3 py-2">Now in LR</th><th className="px-3 py-2">Will become</th></tr>
+            </thead>
+            <tbody>
+              {lrChanges.changes.map((c) => (
+                <tr key={`${c.lrNumber}-${c.field}`} className="border-t">
+                  <td className="px-3 py-2 font-medium whitespace-nowrap">{c.lrNumber}{c.billed ? " (billed)" : ""}</td>
+                  <td className="px-3 py-2">{c.field}</td>
+                  <td className="px-3 py-2 text-muted-foreground">{c.oldValue || "—"}</td>
+                  <td className="px-3 py-2 font-medium">{c.newValue || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </FormDialog>
     <FormDialog open={open} onOpenChange={setOpen} title={editing ? "Edit PO" : "Add PO"} loading={saving}
       footer={<><Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>
         <Button disabled={saving} onClick={() => void save()}>Save PO</Button></>}>

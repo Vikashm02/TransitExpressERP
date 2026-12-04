@@ -157,6 +157,9 @@ export interface PurchaseOrderLrRow {
   consignor: string;
   consignee: string;
   vehicleNumber: string;
+  /** Billing party name on the LR. */
+  billingParty: string;
+  material: string;
   from: string;
   to: string;
   loadingWeight: number;
@@ -167,7 +170,7 @@ export interface PurchaseOrderLrRow {
 }
 
 const PO_LR_COLUMNS =
-  "id, lr_number, lr_date, consignor, consignee, vehicle_number, from_station, to_station, loading_weight, status, entry_status";
+  "id, lr_number, lr_date, consignor, consignee, customer, material, vehicle_number, from_station, to_station, loading_weight, status, entry_status";
 
 function toPoLrRow(row: Record<string, unknown>): PurchaseOrderLrRow {
   const entryStatus = String(row.entry_status ?? "final");
@@ -179,6 +182,8 @@ function toPoLrRow(row: Record<string, unknown>): PurchaseOrderLrRow {
     consignor: String(row.consignor ?? ""),
     consignee: String(row.consignee ?? ""),
     vehicleNumber: String(row.vehicle_number ?? ""),
+    billingParty: String(row.customer ?? ""),
+    material: String(row.material ?? ""),
     from: String(row.from_station ?? ""),
     to: String(row.to_station ?? ""),
     loadingWeight: Number(row.loading_weight ?? 0) || 0,
