@@ -5,7 +5,8 @@ import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColum
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, IndianRupee, Upload, Wallet } from "lucide-react";
+import { FileDown, HandCoins, IndianRupee, Upload, Wallet } from "lucide-react";
+import PayAdvancesDialog from "./PayAdvancesDialog";
 
 import PageHeader from "@/components/ui/PageHeader";
 import LearningPageChrome from "@/components/help/LearningPageChrome";
@@ -39,6 +40,7 @@ import { syncVehicleOwnerFromBroker } from "@/components/services/vehicle.servic
 import { calculateLR } from "@/lib/calculations/lrCalculations";
 import {
   calculateFinancialProfitLoss,
+  pendingAdvances,
   calculateLorrySettlement,
 } from "@/lib/calculations/lorrySettlement";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -70,6 +72,14 @@ function money(value: number): string {
  * Financials landing (formerly Lorry Expenses). Filters by LR Date,
  * Broker, and Beneficiary. Permission key remains `lorry_expenses`.
  */
+/** Local calendar day (YYYY-MM-DD) of a timestamp. */
+function localDay(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export default function LorryExpenseListPage() {
   const { isCreator, isAdmin, hasPermission, hasAction } = useAuth();
   const canCreate = hasPermission("lorry_expenses", "create_view");
@@ -89,6 +99,11 @@ export default function LorryExpenseListPage() {
   const [expenseStatusFilter, setExpenseStatusFilter] = useState<"all" | "pending" | "completed">(
     "all"
   );
+  /** Pending advance = advance amount entered without a date (planned, not paid). */
+  const [advanceFilter, setAdvanceFilter] = useState<"all" | "pending">("all");
+  const [advanceEnteredOn, setAdvanceEnteredOn] = useState("");
+  const [payOpen, setPayOpen] = useState(false);
+  const [payKey, setPayKey] = useState(0);
   const [brokerSuggestions, setBrokerSuggestions] = useState<string[]>([]);
   const [beneficiarySuggestions, setBeneficiarySuggestions] = useState<string[]>([]);
 
@@ -133,7 +148,9 @@ export default function LorryExpenseListPage() {
           const settlement = calculateLorrySettlement({
             lorryHireAmount: calc?.lorryHireAmount ?? 0,
             driverAdvance: expense.driverAdvance,
+            driverAdvance1Date: expense.driverAdvance1Date,
             driverAdvance2: expense.driverAdvance2,
+            driverAdvance2Date: expense.driverAdvance2Date,
             dieselAdvance: expense.dieselAdvance,
             loadingCharges: expense.loadingCharges,
             unloadingCharges: expense.unloadingCharges,
@@ -161,8 +178,12 @@ export default function LorryExpenseListPage() {
             totalExpenses: settlement.totalExpenses,
             balancePayable: settlement.balancePayable,
             profitLoss,
+            // Only dated (paid) advances are paid; undated ones are pending.
             totalPaid:
-              expense.driverAdvance + expense.driverAdvance2 + expense.finalAmountPaid,
+              (expense.driverAdvance1Date ? expense.driverAdvance : 0) +
+              (expense.driverAdvance2Date ? expense.driverAdvance2 : 0) +
+              expense.finalAmountPaid,
+            pendingAdvance: pendingAdvances(expense).reduce((sum, p) => sum + p.amount, 0),
           };
         })
         .filter((row) => Boolean(row.lrNumber)),
@@ -184,10 +205,23 @@ export default function LorryExpenseListPage() {
       if (expenseStatusFilter !== "all" && row.expenseStatus !== expenseStatusFilter) {
         return false;
       }
+      if (advanceFilter === "pending" && !(row.pendingAdvance > 0 && row.entryStatus !== "draft")) return false;
+      // "Advance entered on" = the day the Financials entry was saved.
+      if (advanceEnteredOn && localDay(row.created_at) !== advanceEnteredOn) return false;
       if (!query) return true;
       return matchesListSearch(query, [row.lrNumber, row.lrDate, row.consignor, row.consignee, row.vehicleNumber, row.brokerName, row.beneficiaryName, row.expenseStatus, row.lorryHireAmount, row.totalExpenses, row.balancePayable]);
     });
-  }, [rows, search, fromDate, toDate, brokerFilter, beneficiaryFilter, expenseStatusFilter]);
+  }, [rows, search, fromDate, toDate, brokerFilter, beneficiaryFilter, expenseStatusFilter, advanceFilter, advanceEnteredOn]);
+
+  const pendingSummary = useMemo(() => {
+    if (advanceFilter !== "pending") return null;
+    const withPending = filteredRows.filter((row) => row.pendingAdvance > 0);
+    return {
+      lrs: withPending.length,
+      advances: withPending.reduce((n, row) => n + pendingAdvances(row).length, 0),
+      total: withPending.reduce((sum, row) => sum + row.pendingAdvance, 0),
+    };
+  }, [filteredRows, advanceFilter]);
 
   const stats = useMemo(() => {
     const totalExpenses = filteredRows.reduce((sum, row) => sum + row.totalExpenses, 0);
@@ -404,6 +438,8 @@ export default function LorryExpenseListPage() {
     setBrokerFilter("");
     setBeneficiaryFilter("");
     setExpenseStatusFilter("all");
+    setAdvanceFilter("all");
+    setAdvanceEnteredOn("");
   }
 
   return (
@@ -414,6 +450,22 @@ export default function LorryExpenseListPage() {
         buttonText="Add Financials"
         onAdd={handleAdd}
         showAddButton={canCreate}
+        extraActions={
+          canCreate || canEdit ? (
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full min-h-10 sm:w-auto"
+              onClick={() => {
+                setPayKey((k) => k + 1);
+                setPayOpen(true);
+              }}
+            >
+              <HandCoins className="mr-2 h-4 w-4" />
+              Pay advances
+            </Button>
+          ) : null
+        }
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -439,7 +491,7 @@ export default function LorryExpenseListPage() {
             Clear
           </Button>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <FormDatePicker
             label="From Date (LR Date)"
             id="fin-from-date"
@@ -497,7 +549,50 @@ export default function LorryExpenseListPage() {
               })),
             ]}
           />
+          <FormSelect
+            label="Advance"
+            id="fin-filter-advance"
+            value={advanceFilter}
+            onValueChange={(value) => setAdvanceFilter(value as "all" | "pending")}
+            options={[
+              { value: "all", label: "All" },
+              { value: "pending", label: "Pending advances (no date)" },
+            ]}
+          />
+          <FormDatePicker
+            label="Advance entered on"
+            id="fin-advance-entered-on"
+            value={advanceEnteredOn}
+            onChange={setAdvanceEnteredOn}
+          />
         </div>
+
+        {pendingSummary && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-orange-200 bg-card p-4">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
+              <div>
+                <p className="text-xs text-muted-foreground">Pending advances</p>
+                <p className="text-base font-semibold">{pendingSummary.advances} on {pendingSummary.lrs} LR{pendingSummary.lrs === 1 ? "" : "s"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Total pending advance{beneficiaryFilter.trim() ? ` (${beneficiaryFilter.trim()})` : ""}</p>
+                <p className="text-base font-semibold text-orange-700 dark:text-orange-400">{money(pendingSummary.total)}</p>
+              </div>
+            </div>
+            {(canCreate || canEdit) && pendingSummary.advances > 0 ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPayKey((k) => k + 1);
+                  setPayOpen(true);
+                }}
+              >
+                <HandCoins className="mr-2 h-4 w-4" />
+                Pay these advances
+              </Button>
+            ) : null}
+          </div>
+        )}
 
         {partySummary && (
           <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-orange-200 bg-card p-4 sm:grid-cols-4">
@@ -590,6 +685,15 @@ export default function LorryExpenseListPage() {
             onClick: () => setBulkUploadOpen(true),
           },
         ]}
+      />
+
+      <PayAdvancesDialog
+        key={payKey}
+        open={payOpen}
+        onOpenChange={setPayOpen}
+        rows={rows}
+        initialBeneficiary={beneficiaryFilter}
+        onPaid={loadData}
       />
 
       <LorryExpenseTable

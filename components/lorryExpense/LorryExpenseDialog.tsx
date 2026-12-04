@@ -158,6 +158,9 @@ function SuggestionInput({
  * settlement (saved on lorry_expenses). Diesel Advance is not offered
  * for new entry; historical dieselAdvance is preserved on edit.
  */
+/** Advance amount without a date = planned, paid later (Pay advances). */
+const PENDING_ADVANCE_HINT = "Pending: not paid yet. Not counted in Balance Payable or Profit until the date is filled.";
+
 export default function LorryExpenseDialog({
   open,
   onOpenChange,
@@ -277,7 +280,9 @@ export default function LorryExpenseDialog({
   const settlement = calculateLorrySettlement({
     lorryHireAmount: lrCalc?.lorryHireAmount ?? 0,
     driverAdvance: values.driverAdvance,
+    driverAdvance1Date: values.driverAdvance1Date,
     driverAdvance2: values.driverAdvance2,
+    driverAdvance2Date: values.driverAdvance2Date,
     dieselAdvance: values.dieselAdvance,
     loadingCharges: values.loadingCharges,
     unloadingCharges: values.unloadingCharges,
@@ -549,6 +554,7 @@ export default function LorryExpenseDialog({
                   label="Driver Advance 1"
                   htmlFor="fin-driver-advance"
                   error={errors.driverAdvance}
+                  hint={values.driverAdvance > 0 && !values.driverAdvance1Date ? PENDING_ADVANCE_HINT : undefined}
                 >
                   <BlankableNumberInput
                     id="fin-driver-advance"
@@ -570,6 +576,7 @@ export default function LorryExpenseDialog({
                   label="Driver Advance 2"
                   htmlFor="fin-driver-advance-2"
                   error={errors.driverAdvance2}
+                  hint={values.driverAdvance2 > 0 && !values.driverAdvance2Date ? PENDING_ADVANCE_HINT : undefined}
                 >
                   <BlankableNumberInput
                     id="fin-driver-advance-2"
