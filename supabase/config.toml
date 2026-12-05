@@ -35,3 +35,9 @@ verify_jwt = false
 # secret MASTERS_SHEET_TOKEN); authorization is enforced inside the handler.
 [functions.masters-for-sheet]
 verify_jwt = false
+
+# Emails a Financials payment receipt (JPG) to the accounts address.
+# Called from the browser with the user's token; the handler checks the
+# user itself and reads the payment with that token (database access rules).
+[functions.email-payment-receipt]
+verify_jwt = false

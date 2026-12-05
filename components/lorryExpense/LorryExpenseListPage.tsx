@@ -112,6 +112,8 @@ export default function LorryExpenseListPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [payMode, setPayMode] = useState<PayMode>("advance");
   const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
+  // A just-saved payment's receipt is emailed automatically; history ones on request.
+  const [receiptAutoEmail, setReceiptAutoEmail] = useState(false);
   const [creditUsedByBeneficiary, setCreditUsedByBeneficiary] = useState<Map<string, number>>(new Map());
   const [payKey, setPayKey] = useState(0);
   const [brokerSuggestions, setBrokerSuggestions] = useState<string[]>([]);
@@ -729,12 +731,19 @@ export default function LorryExpenseListPage() {
         creditUsedByBeneficiary={creditUsedByBeneficiary}
         initialBeneficiary={beneficiaryFilter}
         onPaid={async (saved) => {
+          setReceiptAutoEmail(true);
           setReceipt(saved);
           await loadData();
         }}
-        onShareReceipt={setReceipt}
+        onShareReceipt={(r) => { setReceiptAutoEmail(false); setReceipt(r); }}
       />
-      <PaymentReceiptShareDialog receipt={receipt} onOpenChange={(o) => { if (!o) setReceipt(null); }} />
+      {/* Keyed per receipt so its picture is always made fresh for that receipt. */}
+      <PaymentReceiptShareDialog
+        key={receipt?.receiptNo ?? "none"}
+        receipt={receipt}
+        autoEmail={receiptAutoEmail}
+        onOpenChange={(o) => { if (!o) setReceipt(null); }}
+      />
 
       <LorryExpenseTable
         rows={filteredRows}

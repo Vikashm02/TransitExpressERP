@@ -12,7 +12,7 @@ test("Pay advances / Pay balance: Payment history next to Cancel, each receipt c
   // Pay button only on the pay view.
   assert.match(dialog, /\{beneficiary && !showHistory \? \(/);
   const page = read("components/lorryExpense/LorryExpenseListPage.tsx");
-  assert.match(page, /onShareReceipt=\{setReceipt\}/);
+  assert.match(page, /onShareReceipt=\{\(r\) => \{ setReceiptAutoEmail\(false\); setReceipt\(r\); \}\}/);
   const list = read("components/lorryExpense/PaymentHistoryList.tsx");
   assert.match(list, /onClick=\{\(\) => onShare\(r\)\}/);
 });
