@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardList, Copy, Download, Share2 } from "lucide-react";
+import { ClipboardList, Copy, Download, MessageCircle, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import FormDialog from "@/components/ui/FormDialog";
@@ -251,6 +251,26 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
     setBusy(null);
   }
 
+  // Computers: WhatsApp for Mac/Windows is not in the system Share list, so
+  // copy the picture and open the WhatsApp app with the details typed in;
+  // the user picks the chat and presses Cmd+V (Ctrl+V) to add the picture.
+  function handleWhatsAppDesktop() {
+    if (!receipt || !images) return;
+    const url = `whatsapp://send?text=${encodeURIComponent(receiptCaption(receipt))}`;
+    const paste = /Mac/i.test(navigator.platform || navigator.userAgent) ? "Cmd+V" : "Ctrl+V";
+    // Both started straight from the click (browsers allow it only then).
+    const copied = navigator.clipboard.write([new ClipboardItem({ "image/png": images.png })]);
+    const link = document.createElement("a");
+    link.href = url;
+    link.click();
+    copied
+      .then(() => toast.success(`Picture copied and WhatsApp opened with the details. Pick the chat, then press ${paste} to add the picture.`, { duration: 10000 }))
+      .catch((error) => {
+        console.error(error);
+        toast.error("WhatsApp opened with the details, but the picture could not be copied. Use Download and attach it.");
+      });
+  }
+
   function handleCopy() {
     if (!images) return;
     setBusy("copy");
@@ -284,13 +304,15 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
   }
 
   const ready = images !== null;
+  // Phones (and the Android app) use Share; computers get the WhatsApp button.
+  const isComputer = mounted && !isNativeAndroid() && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   return (
     <FormDialog
       open={receipt !== null}
       onOpenChange={onOpenChange}
       title={receipt ? `Payment receipt · ${receipt.receiptNo}` : "Payment receipt"}
-      description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list and the details below go with it. On a computer, use Copy image and paste it into the WhatsApp chat, then Copy details and paste them in the caption box."
+      description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list and the details below go with it. On a computer, click WhatsApp: the picture is copied and WhatsApp opens with the details typed; pick the chat and paste the picture."
       size="xl"
       footer={
         <>
@@ -298,6 +320,9 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleDownload}><Download className="mr-2 h-4 w-4" />Download</Button>
           <Button variant="outline" disabled={!receipt} onClick={handleCopyDetails}><ClipboardList className="mr-2 h-4 w-4" />Copy details</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleCopy}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
+          {isComputer ? (
+            <Button variant="outline" disabled={!ready || busy !== null} onClick={handleWhatsAppDesktop}><MessageCircle className="mr-2 h-4 w-4" />WhatsApp</Button>
+          ) : null}
           <Button disabled={!ready || busy !== null} onClick={handleShare}><Share2 className="mr-2 h-4 w-4" />{ready ? "Share" : prepareError ? "Image failed" : "Preparing image..."}</Button>
         </>
       }

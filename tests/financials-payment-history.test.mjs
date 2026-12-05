@@ -41,3 +41,10 @@ test("receipt share sends searchable details (one line per LR) as the WhatsApp c
   assert.match(dlg, /nav\.share\(\{ files: \[file\], title, text \}\)/);
   assert.match(dlg, /\.writeText\(receiptCaption\(receipt\)\)/);
 });
+
+test("computers: WhatsApp button copies the picture and opens WhatsApp with the details typed", () => {
+  const dlg = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
+  assert.match(dlg, /`whatsapp:\/\/send\?text=\$\{encodeURIComponent\(receiptCaption\(receipt\)\)\}`/);
+  assert.match(dlg, /const copied = navigator\.clipboard\.write\(\[new ClipboardItem\(\{ "image\/png": images\.png \}\)\]\);/);
+  assert.match(dlg, /\{isComputer \? \(/);
+});
