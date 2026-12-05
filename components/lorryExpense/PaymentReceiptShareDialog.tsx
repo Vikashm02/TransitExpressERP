@@ -2,19 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardList, Copy, Download, MessageCircle, Share2 } from "lucide-react";
+import { ClipboardList, Copy, Download, Mail, MessageCircle, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 import { getCompany, type CompanyRecord } from "@/components/services/company.service";
 import { isNativeAndroid, shareImageNatively } from "@/components/services/nativePdfShare.service";
-import type { PaymentReceipt } from "@/components/services/lorryExpense.service";
+import { emailPaymentReceipt, type PaymentReceipt } from "@/components/services/lorryExpense.service";
 import { amountInWords } from "@/lib/numberToWords";
 
 interface PaymentReceiptShareDialogProps {
   receipt: PaymentReceipt | null;
   onOpenChange: (open: boolean) => void;
+  /** Just paid: email the receipt automatically once its picture is ready. */
+  autoEmail?: boolean;
 }
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -156,7 +158,7 @@ function ReceiptCard({ receipt, company }: { receipt: PaymentReceipt; company: C
  * Share (phone: WhatsApp in the share list), Copy image (Mac: paste into a
  * WhatsApp chat with Cmd+V) or Download.
  */
-export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: PaymentReceiptShareDialogProps) {
+export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoEmail = false }: PaymentReceiptShareDialogProps) {
   const [company, setCompany] = useState<CompanyRecord | null>(null);
   const [companyLoaded, setCompanyLoaded] = useState(false);
   const [busy, setBusy] = useState<"share" | "copy" | "download" | null>(null);
@@ -167,6 +169,20 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
   const [images, setImages] = useState<{ jpg: Blob; png: Blob } | null>(null);
   const [prepareError, setPrepareError] = useState(false);
   const captureRef = useRef<HTMLDivElement>(null);
+  // Receipt email to the accounts address (edge function email-payment-receipt).
+  const [email, setEmail] = useState<{ state: "idle" | "sending" | "sent" | "failed"; detail: string }>({ state: "idle", detail: "" });
+  const autoEmailedRef = useRef(false);
+
+  function sendEmail(jpg: Blob) {
+    if (!receipt) return;
+    setEmail({ state: "sending", detail: "" });
+    emailPaymentReceipt(receipt.receiptNo, jpg)
+      .then((to) => setEmail({ state: "sent", detail: to.join(", ") }))
+      .catch((error: Error) => {
+        console.error(error);
+        setEmail({ state: "failed", detail: error.message || "Could not send the receipt email." });
+      });
+  }
 
   useEffect(() => {
     // Portal target exists only in the browser.
@@ -208,13 +224,24 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
     // Let the off-screen receipt paint (with the company logo) first.
     const timer = window.setTimeout(() => {
       Promise.all([render("image/jpeg"), render("image/png")])
-        .then(([jpg, png]) => { if (!cancelled) setImages({ jpg, png }); })
+        .then(([jpg, png]) => {
+          if (cancelled) return;
+          setImages({ jpg, png });
+          // Just paid: email it once, automatically.
+          if (autoEmail && !autoEmailedRef.current) {
+            autoEmailedRef.current = true;
+            sendEmail(jpg);
+          }
+        })
         .catch((error) => {
           console.error("Receipt image could not be prepared", error);
           if (!cancelled) setPrepareError(true);
         });
     }, 150);
     return () => { cancelled = true; window.clearTimeout(timer); };
+    // The window is remounted per receipt (keyed by receipt no.), so autoEmail
+    // is fixed for its life; sendEmail must not re-trigger drawing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt, mounted, companyLoaded]);
 
   const fileName = receipt ? `${receipt.receiptNo} ${receipt.beneficiary || "receipt"}.jpg`.replace(/[\\/:*?"<>|]/g, "-") : "receipt.jpg";
@@ -318,6 +345,9 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleDownload}><Download className="mr-2 h-4 w-4" />Download</Button>
+          <Button variant="outline" disabled={!ready || email.state === "sending"} onClick={() => images && sendEmail(images.jpg)}>
+            <Mail className="mr-2 h-4 w-4" />{email.state === "sending" ? "Emailing..." : email.state === "sent" || email.state === "failed" ? "Email again" : "Email"}
+          </Button>
           <Button variant="outline" disabled={!receipt} onClick={handleCopyDetails}><ClipboardList className="mr-2 h-4 w-4" />Copy details</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleCopy}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
           {isComputer ? (
@@ -333,6 +363,11 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
             <ReceiptCard receipt={receipt} company={company} />
           </div>
         </div>
+      ) : null}
+      {email.state !== "idle" ? (
+        <p className={`mt-3 text-sm ${email.state === "failed" ? "text-destructive" : email.state === "sent" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
+          {email.state === "sending" ? "Emailing the receipt..." : email.state === "sent" ? `Receipt emailed to ${email.detail}.` : `Receipt email not sent: ${email.detail}`}
+        </p>
       ) : null}
       {receipt ? (
         <div className="mt-3 space-y-1">

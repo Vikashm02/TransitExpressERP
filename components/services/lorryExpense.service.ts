@@ -362,3 +362,26 @@ export async function getPodUnloadingWeight(lrNumber: string): Promise<number> {
   if (error) throw error;
   return Number(data?.[0]?.unloading_weight ?? 0) || 0;
 }
+
+/**
+ * Emails a saved payment receipt with its JPG to the accounts address
+ * (edge function email-payment-receipt). The server builds the subject and
+ * details from the saved payment; only the picture is sent from here.
+ * Returns the address(es) it went to.
+ */
+export async function emailPaymentReceipt(receiptNo: string, jpg: Blob): Promise<string[]> {
+  const bytes = new Uint8Array(await jpg.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const { data, error } = await supabase.functions.invoke("email-payment-receipt", {
+    body: { receiptNo, imageBase64: btoa(binary) },
+  });
+  if (error) {
+    // Non-2xx: show the function's own message when it sent one.
+    const context = (error as { context?: Response }).context;
+    const message = await context?.json?.().then((b: { error?: string }) => b?.error).catch(() => undefined);
+    throw new Error(message || "Could not send the receipt email.");
+  }
+  const to = (data as { to?: unknown })?.to;
+  return Array.isArray(to) ? to.map(String) : [];
+}

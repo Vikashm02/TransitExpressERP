@@ -34,7 +34,7 @@ test("screens: Pay balance mode, credit shown, receipt JPG share after saving", 
   assert.match(dialog, /Use credit from earlier overpayment/);
   const page = read("components/lorryExpense/LorryExpenseListPage.tsx");
   assert.match(page, /onClick=\{\(\) => openPay\("balance"\)\}/);
-  assert.match(page, /<PaymentReceiptShareDialog receipt=\{receipt\}/);
+  assert.match(page, /<PaymentReceiptShareDialog\s+key=\{receipt\?\.receiptNo \?\? "none"\}\s+receipt=\{receipt\}/);
   const receipt = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
   assert.match(receipt, /render\("image\/jpeg"\)/);
   // Copy/Share need the browser's "user just clicked" permission, so the
