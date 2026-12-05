@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { getLRs, type LRRecord } from "@/components/services/lr.service";
+import { getLrIdsWithFinancials } from "@/components/services/lorryExpense.service";
 import { normalizeVehicleNumberKey } from "@/lib/vehicleNumber";
 
 interface FinancialsLrAutocompleteProps {
@@ -63,6 +64,9 @@ export default function FinancialsLrAutocomplete({
   const [listOpen, setListOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [lrs, setLrs] = useState<LRRecord[]>([]);
+  // LRs that already have a Financials entry are not offered again
+  // (edit those from the Financials list instead).
+  const [usedLrIds, setUsedLrIds] = useState<Set<string>>(new Set());
   const [highlight, setHighlight] = useState(0);
   const loadedRef = useRef(false);
 
@@ -75,10 +79,11 @@ export default function FinancialsLrAutocomplete({
 
     let cancelled = false;
     setLoading(true);
-    getLRs()
-      .then((data) => {
+    Promise.all([getLRs(), getLrIdsWithFinancials()])
+      .then(([data, used]) => {
         if (!cancelled) {
           setLrs(data);
+          setUsedLrIds(used);
           loadedRef.current = true;
         }
       })
@@ -100,8 +105,15 @@ export default function FinancialsLrAutocomplete({
     // Avoid listing everything when the input already shows a selected LR number
     // and the user has not started a new search.
     if (selectedLR && q === selectedLR.lrNumber.trim()) return [];
-    return lrs.filter((lr) => matchesFinancialsLrQuery(lr, q));
-  }, [lrs, query, selectedLR]);
+    return lrs.filter((lr) => !usedLrIds.has(String(lr.id)) && matchesFinancialsLrQuery(lr, q));
+  }, [lrs, usedLrIds, query, selectedLR]);
+
+  // Typed LRs hidden only because they already have Financials (for the hint).
+  const alreadyAdded = useMemo(() => {
+    const q = query.trim();
+    if (!q || suggestions.length > 0) return [];
+    return lrs.filter((lr) => usedLrIds.has(String(lr.id)) && matchesFinancialsLrQuery(lr, q)).slice(0, 3);
+  }, [lrs, usedLrIds, query, suggestions.length]);
 
   useEffect(() => {
     setHighlight(0);
@@ -178,6 +190,12 @@ export default function FinancialsLrAutocomplete({
           {loading && lrs.length === 0 ? (
             <li className="px-3 py-2 text-sm text-muted-foreground">
               Loading LRs…
+            </li>
+          ) : suggestions.length === 0 && alreadyAdded.length > 0 ? (
+            <li className="px-3 py-2 text-sm text-muted-foreground">
+              {alreadyAdded.map((lr) => lr.lrNumber).join(", ")} already{" "}
+              {alreadyAdded.length === 1 ? "has" : "have"} Financials. Open it from
+              the Financials list to edit.
             </li>
           ) : suggestions.length === 0 ? (
             <li className="px-3 py-2 text-sm text-muted-foreground">

@@ -49,5 +49,5 @@ test("Pay advances shows all pending advances until a beneficiary is chosen", ()
   assert.match(dialog, /<AllPendingOverview groups=\{groups\} onChoose=\{chooseBeneficiary\} noun=\{noun\} \/>/);
   assert.match(dialog, /\{ value: ALL_BENEFICIARIES, label: `All beneficiaries \(all pending \$\{noun\}s\)` \}/);
   // Paying stays per beneficiary: the submit button only appears once one is chosen.
-  assert.match(dialog, /\{beneficiary \? \(\s+<Button disabled=/);
+  assert.match(dialog, /\{beneficiary && !showHistory \? \(\s+<Button disabled=/);
 });

@@ -90,6 +90,14 @@ export async function getLorryExpenses(): Promise<LorryExpenseRecord[]> {
   return data.map(fromRow);
 }
 
+/** LR ids (uuid strings) that already have a Financials entry. Read-only. */
+export async function getLrIdsWithFinancials(): Promise<Set<string>> {
+  const data = await fetchAllPages((from, to) =>
+    supabase.from(TABLE).select("id, lr_id").order("id", { ascending: true }).range(from, to)
+  );
+  return new Set(data.map((row) => String(row.lr_id ?? "")).filter(Boolean));
+}
+
 /** `lrId` is the live `lrs.id` uuid string (`lorry_expenses.lr_id` is uuid). */
 export async function getLorryExpenseByLrId(lrId: string): Promise<LorryExpenseRecord | null> {
   const { data, error } = await supabase
@@ -277,6 +285,62 @@ export async function payLrBalances(
   });
   if (error) throw error;
   return toReceipt(data);
+}
+
+const LINE_KIND_LABEL: Record<string, string> = {
+  advance1: "Driver Advance 1",
+  advance2: "Driver Advance 2",
+  balance: "Balance",
+};
+
+/**
+ * Saved receipts of one kind (newest first), rebuilt from the payment
+ * register so they can be viewed and shared again. Read-only.
+ * LR date and route come from the LR as it is today.
+ */
+export async function getPaymentHistory(kind: "advance" | "balance"): Promise<PaymentReceipt[]> {
+  const payments = await fetchAllPages((from, to) =>
+    supabase
+      .from("financial_payments")
+      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
+      .eq("kind", kind)
+      .order("payment_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to)
+  );
+
+  type Line = { id: number; lr_id: string | null; lr_number: string | null; vehicle_number: string | null; line_kind: string; amount: number };
+  const lrIds = Array.from(new Set(payments.flatMap((p) =>
+    ((p.financial_payment_lines ?? []) as Line[]).map((l) => l.lr_id).filter((id): id is string => Boolean(id)))));
+  const lrInfo = new Map<string, { lrDate: string; route: string }>();
+  for (let i = 0; i < lrIds.length; i += 200) {
+    const { data, error } = await supabase.from("lrs").select("id, lr_date, from_station, to_station").in("id", lrIds.slice(i, i + 200));
+    if (error) throw error;
+    for (const lr of data ?? []) {
+      lrInfo.set(String(lr.id), { lrDate: String(lr.lr_date ?? ""), route: `${lr.from_station ?? ""} → ${lr.to_station ?? ""}` });
+    }
+  }
+
+  return payments.map((p) => ({
+    receiptNo: String(p.receipt_no ?? ""),
+    kind: p.kind === "balance" ? "balance" : "advance",
+    beneficiary: String(p.beneficiary ?? ""),
+    paymentDate: String(p.payment_date ?? ""),
+    total: Number(p.total_due ?? 0),
+    creditUsed: Number(p.credit_used ?? 0),
+    amountPaid: Number(p.amount_paid ?? 0),
+    lines: ((p.financial_payment_lines ?? []) as Line[])
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((l) => ({
+        lrNumber: String(l.lr_number ?? ""),
+        vehicleNumber: String(l.vehicle_number ?? ""),
+        lrDate: l.lr_id ? lrInfo.get(l.lr_id)?.lrDate ?? "" : "",
+        route: l.lr_id ? lrInfo.get(l.lr_id)?.route ?? "" : "",
+        kind: LINE_KIND_LABEL[l.line_kind] ?? l.line_kind,
+        amount: Number(l.amount ?? 0),
+      })),
+  }));
 }
 
 /** Credit already used per beneficiary (upper-cased name), from earlier receipts. */
