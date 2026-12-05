@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Download, Share2 } from "lucide-react";
+import { ClipboardList, Copy, Download, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import FormDialog from "@/components/ui/FormDialog";
@@ -22,6 +22,21 @@ const money = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDi
 function displayDate(value: string): string {
   const [y, m, d] = value.split("-");
   return y && m && d ? `${d}-${m}-${y}` : value;
+}
+
+/**
+ * Text sent with the receipt (the WhatsApp caption), so the chat can be
+ * searched later by receipt no., beneficiary, LR number or vehicle number.
+ * One line per LR.
+ */
+export function receiptCaption(receipt: PaymentReceipt): string {
+  const head = `${receipt.receiptNo} | ${receipt.kind === "balance" ? "Balance" : "Advance"} paid ${money(receipt.amountPaid)} | ${displayDate(receipt.paymentDate)}`;
+  const lines = [head, `Beneficiary: ${receipt.beneficiary || "-"}`];
+  if (receipt.creditUsed) lines.push(`Credit adjusted: ${money(receipt.creditUsed)} (total ${money(receipt.total)})`);
+  for (const l of receipt.lines) {
+    lines.push(`${l.lrNumber} | ${l.vehicleNumber || "-"} | ${l.kind} | ${money(l.amount)}`);
+  }
+  return lines.join("\n");
 }
 
 /** Hex stand-ins for the app's theme tokens, used only while capturing the image. */
@@ -208,10 +223,12 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
     if (!receipt || !images) return;
     const file = new File([images.jpg], fileName, { type: "image/jpeg" });
     const title = `${receipt.receiptNo} · ${receipt.beneficiary} · ${money(receipt.amountPaid)}`;
+    // The text goes with the picture as its WhatsApp caption.
+    const text = receiptCaption(receipt);
     setBusy("share");
     // Android app: native chooser (WhatsApp is listed there).
     if (isNativeAndroid()) {
-      shareImageNatively(file, { title })
+      shareImageNatively(file, { title, text })
         .catch((error) => { console.error(error); toast.error("Could not share the receipt."); })
         .finally(() => setBusy(null));
       return;
@@ -219,7 +236,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
     const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
     if (nav.share && nav.canShare?.({ files: [file] })) {
       // Called straight from the click, with the picture already made.
-      nav.share({ files: [file], title })
+      nav.share({ files: [file], title, text })
         .catch((error: Error) => {
           if (error.name !== "AbortError") {
             console.error(error);
@@ -248,6 +265,19 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
       .finally(() => setBusy(null));
   }
 
+  // A computer can paste only one thing at a time: paste the picture first,
+  // then paste these details into WhatsApp's caption box.
+  function handleCopyDetails() {
+    if (!receipt) return;
+    navigator.clipboard
+      .writeText(receiptCaption(receipt))
+      .then(() => toast.success("Details copied. Paste them in the caption box under the picture in WhatsApp."))
+      .catch((error) => {
+        console.error(error);
+        toast.error("Could not copy the details.");
+      });
+  }
+
   function handleDownload() {
     if (!images) return;
     downloadBlob(images.jpg, fileName);
@@ -260,12 +290,13 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
       open={receipt !== null}
       onOpenChange={onOpenChange}
       title={receipt ? `Payment receipt · ${receipt.receiptNo}` : "Payment receipt"}
-      description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list. On a computer, use Copy image and paste it into the WhatsApp chat."
+      description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list and the details below go with it. On a computer, use Copy image and paste it into the WhatsApp chat, then Copy details and paste them in the caption box."
       size="xl"
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleDownload}><Download className="mr-2 h-4 w-4" />Download</Button>
+          <Button variant="outline" disabled={!receipt} onClick={handleCopyDetails}><ClipboardList className="mr-2 h-4 w-4" />Copy details</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleCopy}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
           <Button disabled={!ready || busy !== null} onClick={handleShare}><Share2 className="mr-2 h-4 w-4" />{ready ? "Share" : prepareError ? "Image failed" : "Preparing image..."}</Button>
         </>
@@ -276,6 +307,12 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
           <div style={{ transform: "scale(0.85)", transformOrigin: "top left", width: 720 * 0.85 }}>
             <ReceiptCard receipt={receipt} company={company} />
           </div>
+        </div>
+      ) : null}
+      {receipt ? (
+        <div className="mt-3 space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">Details sent with the picture (searchable in WhatsApp)</p>
+          <pre className="whitespace-pre-wrap rounded-lg border bg-muted/30 px-3 py-2 font-sans text-xs">{receiptCaption(receipt)}</pre>
         </div>
       ) : null}
       {mounted && receipt
