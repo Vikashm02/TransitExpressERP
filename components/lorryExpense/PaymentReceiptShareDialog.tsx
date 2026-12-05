@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 import { getCompany, type CompanyRecord } from "@/components/services/company.service";
-import { shareImageNatively } from "@/components/services/nativePdfShare.service";
+import { isNativeAndroid, shareImageNatively } from "@/components/services/nativePdfShare.service";
 import type { PaymentReceipt } from "@/components/services/lorryExpense.service";
 import { amountInWords } from "@/lib/numberToWords";
 
@@ -23,6 +23,30 @@ function displayDate(value: string): string {
   const [y, m, d] = value.split("-");
   return y && m && d ? `${d}-${m}-${y}` : value;
 }
+
+/** Hex stand-ins for the app's theme tokens, used only while capturing the image. */
+const CAPTURE_FALLBACK_TOKENS: Record<string, string> = {
+  "--background": "#ffffff",
+  "--foreground": "#262626",
+  "--card": "#ffffff",
+  "--card-foreground": "#262626",
+  "--popover": "#ffffff",
+  "--popover-foreground": "#262626",
+  "--primary": "#14406b",
+  "--primary-foreground": "#fafafa",
+  "--secondary": "#f5f5f5",
+  "--secondary-foreground": "#262626",
+  "--muted": "#f5f5f5",
+  "--muted-foreground": "#737373",
+  "--accent": "#f5f5f5",
+  "--accent-foreground": "#262626",
+  "--destructive": "#dc2626",
+  "--border": "#e5e5e5",
+  "--input": "#e5e5e5",
+  "--ring": "#3b82f6",
+  "--brand": "#14406b",
+  "--brand-foreground": "#fafafa",
+};
 
 /** Plain hex colours only: html2canvas cannot read the app's oklch() theme. */
 const C = { ink: "#14213d", muted: "#5b6476", line: "#dfe3ea", brand: "#14406b", soft: "#eef3f9", accent: "#e8a33a", ok: "#1f7a4d" };
@@ -119,15 +143,24 @@ function ReceiptCard({ receipt, company }: { receipt: PaymentReceipt; company: C
  */
 export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: PaymentReceiptShareDialogProps) {
   const [company, setCompany] = useState<CompanyRecord | null>(null);
+  const [companyLoaded, setCompanyLoaded] = useState(false);
   const [busy, setBusy] = useState<"share" | "copy" | "download" | null>(null);
   const [mounted, setMounted] = useState(false);
+  /** The receipt pictures, prepared as soon as the window opens. Copy and
+   * Share must run right on the click (browser rule), so they cannot wait
+   * for the picture to be drawn then. */
+  const [images, setImages] = useState<{ jpg: Blob; png: Blob } | null>(null);
+  const [prepareError, setPrepareError] = useState(false);
   const captureRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // Portal target exists only in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
-    getCompany().then(setCompany).catch((error) => console.error(error));
+    getCompany()
+      .then(setCompany)
+      .catch((error) => console.error(error))
+      .finally(() => setCompanyLoaded(true));
   }, []);
 
   async function render(type: "image/jpeg" | "image/png"): Promise<Blob> {
@@ -135,58 +168,92 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
     await Promise.all(Array.from(captureRef.current.querySelectorAll("img")).map((img) =>
       img.complete ? null : new Promise((resolve) => { img.onload = img.onerror = resolve; })));
     const html2canvas = (await import("html2canvas")).default;
-    const canvas = await html2canvas(captureRef.current, { scale: 2, backgroundColor: "#ffffff", useCORS: true });
+    const canvas = await html2canvas(captureRef.current, {
+      scale: 2,
+      backgroundColor: "#ffffff",
+      useCORS: true,
+      // Same fix as components/billing/ShareBillDialog.tsx: the receipt
+      // inherits text and border colours from the app theme, which the
+      // browser reports as lab()/oklch(); html2canvas cannot parse those
+      // and the image fails. Swap the theme tokens for hex on the cloned
+      // document only (never the live page).
+      onclone: (clonedDoc) => {
+        for (const [token, value] of Object.entries(CAPTURE_FALLBACK_TOKENS)) {
+          clonedDoc.documentElement.style.setProperty(token, value);
+        }
+      },
+    });
     return new Promise((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not create the image."))), type, 0.95));
   }
 
+  useEffect(() => {
+    if (!receipt || !mounted || !companyLoaded) return;
+    let cancelled = false;
+    // Let the off-screen receipt paint (with the company logo) first.
+    const timer = window.setTimeout(() => {
+      Promise.all([render("image/jpeg"), render("image/png")])
+        .then(([jpg, png]) => { if (!cancelled) setImages({ jpg, png }); })
+        .catch((error) => {
+          console.error("Receipt image could not be prepared", error);
+          if (!cancelled) setPrepareError(true);
+        });
+    }, 150);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [receipt, mounted, companyLoaded]);
+
   const fileName = receipt ? `${receipt.receiptNo} ${receipt.beneficiary || "receipt"}.jpg`.replace(/[\\/:*?"<>|]/g, "-") : "receipt.jpg";
 
-  async function handleShare() {
-    if (!receipt) return;
-    try {
-      setBusy("share");
-      const file = new File([await render("image/jpeg")], fileName, { type: "image/jpeg" });
-      const title = `${receipt.receiptNo} · ${receipt.beneficiary} · ${money(receipt.amountPaid)}`;
-      if (await shareImageNatively(file, { title })) return;
-      const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-      if (nav.share && nav.canShare?.({ files: [file] })) {
-        await nav.share({ files: [file], title });
-        return;
-      }
-      downloadBlob(file, fileName);
-      toast.info("Sharing isn't available here, so the receipt was downloaded.");
-    } catch (error) {
-      if ((error as Error).name !== "AbortError") toast.error("Could not share the receipt.");
-    } finally {
-      setBusy(null);
+  function handleShare() {
+    if (!receipt || !images) return;
+    const file = new File([images.jpg], fileName, { type: "image/jpeg" });
+    const title = `${receipt.receiptNo} · ${receipt.beneficiary} · ${money(receipt.amountPaid)}`;
+    setBusy("share");
+    // Android app: native chooser (WhatsApp is listed there).
+    if (isNativeAndroid()) {
+      shareImageNatively(file, { title })
+        .catch((error) => { console.error(error); toast.error("Could not share the receipt."); })
+        .finally(() => setBusy(null));
+      return;
     }
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+    if (nav.share && nav.canShare?.({ files: [file] })) {
+      // Called straight from the click, with the picture already made.
+      nav.share({ files: [file], title })
+        .catch((error: Error) => {
+          if (error.name !== "AbortError") {
+            console.error(error);
+            toast.error("Could not share the receipt. Use Copy image or Download instead.");
+          }
+        })
+        .finally(() => setBusy(null));
+      return;
+    }
+    downloadBlob(file, fileName);
+    toast.info("Sharing isn't available in this browser, so the receipt was downloaded.");
+    setBusy(null);
   }
 
-  async function handleCopy() {
-    try {
-      setBusy("copy");
-      // Browsers copy images as PNG; it pastes into a WhatsApp chat as a picture.
-      const png = await render("image/png");
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-      toast.success("Receipt copied. Open the WhatsApp chat and press Cmd+V (Ctrl+V) to paste it.");
-    } catch {
-      toast.error("Could not copy the image. Use Download instead.");
-    } finally {
-      setBusy(null);
-    }
+  function handleCopy() {
+    if (!images) return;
+    setBusy("copy");
+    // Browsers copy pictures as PNG; it pastes into a WhatsApp chat as a picture.
+    navigator.clipboard
+      .write([new ClipboardItem({ "image/png": images.png })])
+      .then(() => toast.success("Receipt copied. Open the WhatsApp chat and press Cmd+V (Ctrl+V) to paste it."))
+      .catch((error) => {
+        console.error(error);
+        toast.error("Could not copy the image. Use Download instead.");
+      })
+      .finally(() => setBusy(null));
   }
 
-  async function handleDownload() {
-    try {
-      setBusy("download");
-      downloadBlob(await render("image/jpeg"), fileName);
-    } catch {
-      toast.error("Could not create the receipt image.");
-    } finally {
-      setBusy(null);
-    }
+  function handleDownload() {
+    if (!images) return;
+    downloadBlob(images.jpg, fileName);
   }
+
+  const ready = images !== null;
 
   return (
     <FormDialog
@@ -198,9 +265,9 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
-          <Button variant="outline" disabled={busy !== null} onClick={() => void handleDownload()}><Download className="mr-2 h-4 w-4" />Download</Button>
-          <Button variant="outline" disabled={busy !== null} onClick={() => void handleCopy()}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
-          <Button disabled={busy !== null} onClick={() => void handleShare()}><Share2 className="mr-2 h-4 w-4" />{busy === "share" ? "Preparing..." : "Share"}</Button>
+          <Button variant="outline" disabled={!ready || busy !== null} onClick={handleDownload}><Download className="mr-2 h-4 w-4" />Download</Button>
+          <Button variant="outline" disabled={!ready || busy !== null} onClick={handleCopy}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
+          <Button disabled={!ready || busy !== null} onClick={handleShare}><Share2 className="mr-2 h-4 w-4" />{ready ? "Share" : prepareError ? "Image failed" : "Preparing image..."}</Button>
         </>
       }
     >
