@@ -15,7 +15,8 @@ export interface DeliveryChallanRecord extends DeliveryChallan {
 const TABLE = "delivery_challans";
 
 function toRow(values: DeliveryChallan) {
-  return objectToSnakeCase(values);
+  // Blank DC number is stored as NULL (nothing printed).
+  return { ...objectToSnakeCase(values), dc_number: values.dcNumber?.trim() || null };
 }
 
 function fromRow(row: Record<string, unknown>): DeliveryChallanRecord {
@@ -26,6 +27,7 @@ function fromRow(row: Record<string, unknown>): DeliveryChallanRecord {
     ...challan,
     // Postgres `numeric` often arrives as a string over PostgREST.
     qty: Number(challan.qty) || 0,
+    dcNumber: String(challan.dcNumber ?? ""),
     id: id as number,
     createdBy: (created_by as string | null) ?? null,
     updatedBy: (updated_by as string | null) ?? null,

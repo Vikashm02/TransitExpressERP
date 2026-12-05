@@ -49,6 +49,7 @@ export default function DeliveryChallanTable({
     },
     { key: "poNumber", header: "PO No", sortable: true },
     { key: "hsn", header: "HSN", sortable: true },
+    { key: "dcNumber", header: "DC No", sortable: true, render: (row) => row.dcNumber || "—" },
     {
       key: "created_at",
       header: "Created",

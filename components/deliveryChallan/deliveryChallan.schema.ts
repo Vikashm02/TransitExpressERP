@@ -34,6 +34,9 @@ export const deliveryChallanSchema = z.object({
   qty: z.number().positive("Actual weight (QTY) must be greater than 0."),
   vehicleNumber: z.string().trim().min(1, "Vehicle number is required."),
   hsn: z.string().trim().min(1, "HSN is required."),
+
+  /** Manual DC number (optional). Printed on the DC only when filled. */
+  dcNumber: z.string().trim().max(50, "DC number is too long."),
 });
 
 export type DeliveryChallan = z.infer<typeof deliveryChallanSchema>;
