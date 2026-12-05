@@ -732,6 +732,7 @@ export default function LorryExpenseListPage() {
           setReceipt(saved);
           await loadData();
         }}
+        onShareReceipt={setReceipt}
       />
       <PaymentReceiptShareDialog receipt={receipt} onOpenChange={(o) => { if (!o) setReceipt(null); }} />
 

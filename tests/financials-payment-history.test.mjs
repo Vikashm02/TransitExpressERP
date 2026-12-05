@@ -1,0 +1,35 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
+
+test("Pay advances / Pay balance: Payment history next to Cancel, each receipt can be shared again", () => {
+  const dialog = read("components/lorryExpense/PayAdvancesDialog.tsx");
+  assert.match(dialog, /setShowHistory\(\(v\) => !v\)/);
+  assert.match(dialog, /"Payment history"/);
+  assert.match(dialog, /<PaymentHistoryList\s+kind=\{mode\}/);
+  // Pay button only on the pay view.
+  assert.match(dialog, /\{beneficiary && !showHistory \? \(/);
+  const page = read("components/lorryExpense/LorryExpenseListPage.tsx");
+  assert.match(page, /onShareReceipt=\{setReceipt\}/);
+  const list = read("components/lorryExpense/PaymentHistoryList.tsx");
+  assert.match(list, /onClick=\{\(\) => onShare\(r\)\}/);
+});
+
+test("payment history is read-only, from the payment register", () => {
+  const svc = read("components/services/lorryExpense.service.ts");
+  const fn = svc.slice(svc.indexOf("export async function getPaymentHistory"), svc.indexOf("/** Credit already used per beneficiary"));
+  assert.match(fn, /\.from\("financial_payments"\)\s*\.select\(/);
+  assert.match(fn, /\.eq\("kind", kind\)/);
+  assert.doesNotMatch(fn, /\.(insert|update|upsert|delete|rpc)\(/);
+});
+
+test("Add Financials LR search hides LRs that already have Financials", () => {
+  const ac = read("components/lorryExpense/FinancialsLrAutocomplete.tsx");
+  assert.match(ac, /Promise\.all\(\[getLRs\(\), getLrIdsWithFinancials\(\)\]\)/);
+  assert.match(ac, /!usedLrIds\.has\(String\(lr\.id\)\) && matchesFinancialsLrQuery\(lr, q\)/);
+  assert.match(ac, /already\{" "\}/);
+  const svc = read("components/services/lorryExpense.service.ts");
+  assert.match(svc, /export async function getLrIdsWithFinancials\(\): Promise<Set<string>>/);
+});

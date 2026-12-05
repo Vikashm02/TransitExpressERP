@@ -17,6 +17,7 @@ import {
 import { pendingAdvances } from "@/lib/calculations/lorrySettlement";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 import type { LorryExpenseListRow } from "./LorryExpenseTable";
+import PaymentHistoryList from "./PaymentHistoryList";
 
 export type PayMode = "advance" | "balance";
 
@@ -31,6 +32,8 @@ interface PayAdvancesDialogProps {
   /** Beneficiary to start with (e.g. the list's beneficiary filter). */
   initialBeneficiary?: string;
   onPaid: (receipt: PaymentReceipt) => void | Promise<void>;
+  /** Opens an earlier receipt's JPG again (Payment history → Share). */
+  onShareReceipt?: (receipt: PaymentReceipt) => void;
 }
 
 const NO_BENEFICIARY = "__none__";
@@ -74,7 +77,7 @@ interface Group {
  * beneficiary is chosen, every pending line is shown. Migrations 130/131.
  */
 export default function PayAdvancesDialog({
-  open, onOpenChange, mode = "advance", rows, creditUsedByBeneficiary, initialBeneficiary, onPaid,
+  open, onOpenChange, mode = "advance", rows, creditUsedByBeneficiary, initialBeneficiary, onPaid, onShareReceipt,
 }: PayAdvancesDialogProps) {
   const isBalance = mode === "balance";
   const groups = useMemo(() => {
@@ -117,6 +120,8 @@ export default function PayAdvancesDialog({
   const [paymentDate, setPaymentDate] = useState("");
   const [amountText, setAmountText] = useState("");
   const [saving, setSaving] = useState(false);
+  // Payment history view: earlier receipts of this kind, each can be shared again.
+  const [showHistory, setShowHistory] = useState(false);
 
   const selected = lines.filter((l) => ticked.has(l.id));
   const total = round2(selected.reduce((sum, l) => sum + l.amount, 0));
@@ -173,8 +178,12 @@ export default function PayAdvancesDialog({
     <FormDialog
       open={open}
       onOpenChange={(next) => !saving && onOpenChange(next)}
-      title={isBalance ? "Pay balance" : "Pay advances"}
-      description={isBalance
+      title={showHistory
+        ? (isBalance ? "Balance payments history" : "Advance payments history")
+        : isBalance ? "Pay balance" : "Pay advances"}
+      description={showHistory
+        ? "Earlier payments with their receipt. Click Share to send a receipt again."
+        : isBalance
         ? "Balances of LRs whose POD is created (final hire on the POD weight, minus advances and deductions). Pick the beneficiary, tick what you are paying, choose the payment date and type the amount paid."
         : "Pending advances are advance amounts entered without a date. Pick the beneficiary, tick what you are paying, choose the payment date and type the amount paid. Only the advance dates are filled; nothing else changes."}
       size="xl"
@@ -182,8 +191,11 @@ export default function PayAdvancesDialog({
       loadingText="Saving payment..."
       footer={
         <>
-          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
-          {beneficiary ? (
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>{showHistory ? "Close" : "Cancel"}</Button>
+          <Button variant="outline" disabled={saving} onClick={() => setShowHistory((v) => !v)}>
+            {showHistory ? (isBalance ? "Back to Pay balance" : "Back to Pay advances") : "Payment history"}
+          </Button>
+          {beneficiary && !showHistory ? (
             <Button disabled={saving || !selected.length || !paymentDate || amount === null || mismatch} onClick={() => void submit()}>
               Mark {selected.length} {noun}{selected.length === 1 ? "" : "s"} paid
             </Button>
@@ -191,7 +203,13 @@ export default function PayAdvancesDialog({
         </>
       }
     >
-      {groups.size === 0 ? (
+      {showHistory ? (
+        <PaymentHistoryList
+          kind={mode}
+          initialSearch={group && group.label !== "No beneficiary name" ? group.label : ""}
+          onShare={(r) => onShareReceipt?.(r)}
+        />
+      ) : groups.size === 0 ? (
         <p className="text-sm text-muted-foreground">
           {isBalance
             ? "There are no balances to pay. A balance shows here once the LR's POD is created and something is still payable."

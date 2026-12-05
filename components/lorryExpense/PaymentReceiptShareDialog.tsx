@@ -259,7 +259,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange }: Pay
     <FormDialog
       open={receipt !== null}
       onOpenChange={onOpenChange}
-      title={receipt ? `Payment saved · ${receipt.receiptNo}` : "Payment receipt"}
+      title={receipt ? `Payment receipt · ${receipt.receiptNo}` : "Payment receipt"}
       description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list. On a computer, use Copy image and paste it into the WhatsApp chat."
       size="xl"
       footer={
