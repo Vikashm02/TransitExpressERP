@@ -33,3 +33,11 @@ test("Add Financials LR search hides LRs that already have Financials", () => {
   const svc = read("components/services/lorryExpense.service.ts");
   assert.match(svc, /export async function getLrIdsWithFinancials\(\): Promise<Set<string>>/);
 });
+
+test("receipt share sends searchable details (one line per LR) as the WhatsApp caption", () => {
+  const dlg = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
+  assert.match(dlg, /lines\.push\(`\$\{l\.lrNumber\} \| \$\{l\.vehicleNumber \|\| "-"\} \| \$\{l\.kind\} \| \$\{money\(l\.amount\)\}`\)/);
+  assert.match(dlg, /shareImageNatively\(file, \{ title, text \}\)/);
+  assert.match(dlg, /nav\.share\(\{ files: \[file\], title, text \}\)/);
+  assert.match(dlg, /\.writeText\(receiptCaption\(receipt\)\)/);
+});
