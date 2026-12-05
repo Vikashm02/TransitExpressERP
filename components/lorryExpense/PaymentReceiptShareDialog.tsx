@@ -172,6 +172,8 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
   // Receipt email to the accounts address (edge function email-payment-receipt).
   const [email, setEmail] = useState<{ state: "idle" | "sending" | "sent" | "failed"; detail: string }>({ state: "idle", detail: "" });
   const autoEmailedRef = useRef(false);
+  // Stays on screen after the WhatsApp button (a toast would vanish unseen).
+  const [whatsAppHint, setWhatsAppHint] = useState("");
 
   function sendEmail(jpg: Blob) {
     if (!receipt) return;
@@ -285,17 +287,23 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
     if (!receipt || !images) return;
     const url = `whatsapp://send?text=${encodeURIComponent(receiptCaption(receipt))}`;
     const paste = /Mac/i.test(navigator.platform || navigator.userAgent) ? "Cmd+V" : "Ctrl+V";
-    // Both started straight from the click (browsers allow it only then).
-    const copied = navigator.clipboard.write([new ClipboardItem({ "image/png": images.png })]);
-    const link = document.createElement("a");
-    link.href = url;
-    link.click();
-    copied
-      .then(() => toast.success(`Picture copied and WhatsApp opened with the details. Pick the chat, then press ${paste} to add the picture.`, { duration: 10000 }))
+    setBusy("copy");
+    // Copy the picture FIRST: the browser allows copying only while this tab
+    // has focus, and WhatsApp takes the focus as soon as it opens. Then open
+    // WhatsApp (still within the click's few-second allowance).
+    navigator.clipboard
+      .write([new ClipboardItem({ "image/png": images.png })])
+      .then(() => {
+        setWhatsAppHint(`Picture copied. In WhatsApp pick the chat, then press ${paste} to add the picture, then send.`);
+        const link = document.createElement("a");
+        link.href = url;
+        link.click();
+      })
       .catch((error) => {
         console.error(error);
-        toast.error("WhatsApp opened with the details, but the picture could not be copied. Use Download and attach it.");
-      });
+        toast.error("Could not copy the picture, so WhatsApp was not opened. Use Download and attach it.");
+      })
+      .finally(() => setBusy(null));
   }
 
   function handleCopy() {
@@ -363,6 +371,9 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
             <ReceiptCard receipt={receipt} company={company} />
           </div>
         </div>
+      ) : null}
+      {whatsAppHint ? (
+        <p className="mt-3 rounded-lg border border-emerald-300/60 bg-emerald-50/60 px-3 py-2 text-sm dark:bg-emerald-500/10">{whatsAppHint}</p>
       ) : null}
       {email.state !== "idle" ? (
         <p className={`mt-3 text-sm ${email.state === "failed" ? "text-destructive" : email.state === "sent" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
