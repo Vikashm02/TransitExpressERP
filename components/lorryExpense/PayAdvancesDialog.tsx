@@ -24,6 +24,7 @@ interface PayAdvancesDialogProps {
 }
 
 const NO_BENEFICIARY = "__none__";
+const ALL_BENEFICIARIES = "__all__";
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const key = (name: string) => name.trim().toUpperCase();
 
@@ -89,7 +90,8 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
   const amount = amountText.trim() === "" ? null : Number(amountText.replace(/,/g, ""));
   const mismatch = amount !== null && Math.round(amount * 100) !== Math.round(total * 100);
 
-  function chooseBeneficiary(next: string) {
+  function chooseBeneficiary(choice: string) {
+    const next = choice === ALL_BENEFICIARIES ? "" : choice;
     setBeneficiary(next);
     setTicked(new Set((groups.get(next)?.lines ?? []).map((l) => l.id)));
     setAmountText("");
@@ -143,9 +145,11 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
       footer={
         <>
           <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={saving || !selected.length || !paymentDate || amount === null || mismatch} onClick={() => void submit()}>
-            Mark {selected.length} advance{selected.length === 1 ? "" : "s"} paid
-          </Button>
+          {beneficiary ? (
+            <Button disabled={saving || !selected.length || !paymentDate || amount === null || mismatch} onClick={() => void submit()}>
+              Mark {selected.length} advance{selected.length === 1 ? "" : "s"} paid
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -156,10 +160,10 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
           <FormSelect
             label="Beneficiary"
             id="pay-adv-beneficiary"
-            value={beneficiary}
+            value={beneficiary || ALL_BENEFICIARIES}
             placeholder="Choose beneficiary"
             onValueChange={chooseBeneficiary}
-            options={options}
+            options={[{ value: ALL_BENEFICIARIES, label: "All beneficiaries (all pending advances)" }, ...options]}
           />
 
           {lines.length > 0 ? (
@@ -212,9 +216,79 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
                 </FormField>
               </div>
             </>
-          ) : null}
+          ) : (
+            <AllPendingOverview groups={groups} onChoose={chooseBeneficiary} />
+          )}
         </div>
       )}
     </FormDialog>
+  );
+}
+
+/**
+ * Before a beneficiary is chosen: every pending advance, grouped by
+ * beneficiary, with the overall total. Paying is per beneficiary — "Pay"
+ * opens that beneficiary's payment (one payment = one beneficiary).
+ */
+function AllPendingOverview({
+  groups,
+  onChoose,
+}: {
+  groups: Map<string, { label: string; lines: PendingLine[] }>;
+  onChoose: (key: string) => void;
+}) {
+  const ordered = Array.from(groups.entries()).sort((a, b) => a[1].label.localeCompare(b[1].label));
+  const grandTotal = ordered.reduce((sum, [, g]) => sum + g.lines.reduce((s, l) => s + l.amount, 0), 0);
+  const count = ordered.reduce((n, [, g]) => n + g.lines.length, 0);
+  return (
+    <div className="space-y-3">
+      <div className="rounded-lg bg-muted/40 px-3 py-2">
+        <p className="text-xs text-muted-foreground">All pending advances ({count})</p>
+        <p className="text-xl font-semibold">{money(grandTotal)}</p>
+      </div>
+      <div className="max-h-[45vh] overflow-auto rounded-lg border">
+        <table className="w-full min-w-[680px]">
+          <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2">Beneficiary</th>
+              <th className="px-3 py-2">LR No.</th>
+              <th className="px-3 py-2">LR Date</th>
+              <th className="px-3 py-2">Vehicle</th>
+              <th className="px-3 py-2">Advance</th>
+              <th className="px-3 py-2">Entered on</th>
+              <th className="px-3 py-2 text-right">Amount</th>
+            </tr>
+          </thead>
+          {ordered.map(([groupKey, g]) => (
+            <tbody key={groupKey} className="border-t-2">
+              {g.lines.map((l, i) => (
+                <tr key={l.id} className="border-t">
+                  <td className="px-3 py-2 align-top">
+                    {i === 0 ? (
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="font-medium">{g.label}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {g.lines.length} pending · {money(g.lines.reduce((s, x) => s + x.amount, 0))}
+                        </span>
+                        <Button size="sm" variant="outline" onClick={() => onChoose(groupKey)} aria-label={`Pay ${g.label}`}>
+                          Pay
+                        </Button>
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2 font-medium">{l.lrNumber}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{l.lrDate}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{l.vehicleNumber || "—"}</td>
+                  <td className="px-3 py-2">Driver Advance {l.slot}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{l.enteredOn}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{money(l.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">Choose a beneficiary above (or click Pay next to one) to record a payment.</p>
+    </div>
   );
 }
