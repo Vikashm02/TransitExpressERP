@@ -198,6 +198,24 @@ const FIELDS = {
     sizePt: 9.0,
     font: "times" as const,
   },
+  // Manual DC number: drawn (label + value) ONLY when filled, in the empty
+  // band between "LR DATE" (ends 109.37) and "LR NO" (starts 119.12), in the
+  // same font, size and columns as the "LR DATE" line. No masks: the
+  // stationery is blank there.
+  dcNumberLabel: {
+    x: 39.0,
+    y: 112.5,
+    maxW: 25,
+    sizePt: 9.0,
+    font: "times" as const,
+  },
+  dcNumber: {
+    x: 65.92,
+    y: 112.5,
+    maxW: PARTY_DIVIDER_X - BORDER_INSET - 65.92,
+    sizePt: 9.0,
+    font: "times" as const,
+  },
   // Static "LR NO" + ": "; value "19179" only (after ": ")
   lrNumber: {
     masks: [{ x: 67.11, y: 119.12, w: 8.0, h: 2.72 }],
@@ -665,6 +683,11 @@ export async function generateDeliveryChallanPdfBytes(
     [FIELDS.vehicleNumber, challan.vehicleNumber || ""],
     [FIELDS.hsn, challan.hsn || ""],
   ];
+  // DC number: nothing at all (not even "DC NO") unless it was typed in.
+  const dcNumber = (challan.dcNumber || "").trim();
+  if (dcNumber) {
+    draws.push([FIELDS.dcNumberLabel, "DC NO"], [FIELDS.dcNumber, dcNumber]);
+  }
 
   for (const [spec, value] of draws) {
     drawField(page, pageHeightPt, fonts, spec, value);

@@ -44,6 +44,7 @@ const emptyState: DeliveryChallan = {
   qty: 0,
   vehicleNumber: "",
   hsn: "",
+  dcNumber: "",
 };
 
 function toEditable(record: DeliveryChallanRecord): DeliveryChallan {
@@ -136,6 +137,7 @@ export default function DeliveryChallanDialog({
       "po-number": "dc-po-number",
       "po-date": "dc-po-date",
       hsn: "dc-hsn",
+      "dc-number": "dc-dc-number",
     };
     const elementId = focusMap[focusKey];
     if (!elementId) return;
@@ -489,6 +491,19 @@ export default function DeliveryChallanDialog({
                       readOnly={readOnly}
                       value={values.hsn}
                       onChange={(e) => update("hsn", e.target.value)}
+                    />
+                  </FormField>
+                  <FormField
+                    label="DC No"
+                    htmlFor="dc-dc-number"
+                    error={errors.dcNumber}
+                    hint="Optional. Printed on the DC only when filled"
+                  >
+                    <Input
+                      id="dc-dc-number"
+                      readOnly={readOnly}
+                      value={values.dcNumber ?? ""}
+                      onChange={(e) => update("dcNumber", e.target.value)}
                     />
                   </FormField>
                 </div>

@@ -44,6 +44,7 @@ const DELIVERY_CHALLAN_EXPORT_COLUMNS: ExportColumn<DeliveryChallanRecord>[] = [
   { header: "QTY (Actual Weight)", value: (r) => r.qty },
   { header: "Vehicle No", value: (r) => r.vehicleNumber },
   { header: "HSN", value: (r) => r.hsn },
+  { header: "DC No", value: (r) => r.dcNumber },
 
 ];
 
@@ -55,6 +56,7 @@ const DC_EDITABLE_FIELDS: Array<{ key: keyof DeliveryChallan; label: string; foc
   { key: "poNumber", label: "PO Number", focusKey: "po-number" },
   { key: "poDate", label: "PO Date", focusKey: "po-date" },
   { key: "hsn", label: "HSN", focusKey: "hsn" },
+  { key: "dcNumber", label: "DC No", focusKey: "dc-number" },
 ];
 
 function normalizeString(value: unknown): string {
@@ -172,7 +174,7 @@ export default function DeliveryChallanListPage() {
     if (!query) return challans;
 
     return challans.filter((row) =>
-      matchesListSearch(query, [row.lrNumber, row.lrDate, row.consignor, row.consignee, row.vehicleNumber, row.qty, row.poNumber, row.hsn, row.byName])
+      matchesListSearch(query, [row.lrNumber, row.lrDate, row.consignor, row.consignee, row.vehicleNumber, row.qty, row.poNumber, row.hsn, row.byName, row.dcNumber])
     );
   }, [challans, search]);
 
@@ -280,7 +282,7 @@ export default function DeliveryChallanListPage() {
       <SearchToolbar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search LR no., date, party, vehicle, qty, PO, HSN..."
+        placeholder="Search LR no., DC no., date, party, vehicle, qty, PO, HSN..."
         onRefresh={loadData}
         onExport={handleExport}
       />

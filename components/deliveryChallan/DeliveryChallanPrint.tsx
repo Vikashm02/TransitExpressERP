@@ -98,6 +98,13 @@ export default function DeliveryChallanPrint({
               <span className={styles.metaKey}>LR DATE</span>
               <span className={styles.metaValue}>{formatLrDate(challan.lrDate)}</span>
             </div>
+            {/* DC number only when typed in DC entry — otherwise no line at all. */}
+            {challan.dcNumber?.trim() ? (
+              <div className={styles.metaLine}>
+                <span className={styles.metaKey}>DC NO</span>
+                <span className={styles.metaValue}>{challan.dcNumber.trim()}</span>
+              </div>
+            ) : null}
             <div className={styles.metaLine}>
               <span className={styles.metaKey}>LR NO</span>
               <span className={styles.metaValue}>: {challan.lrNumber}</span>
