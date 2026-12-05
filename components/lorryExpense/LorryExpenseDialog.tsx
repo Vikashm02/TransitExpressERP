@@ -14,17 +14,20 @@ import { Textarea } from "@/components/ui/textarea";
 import BlankableNumberInput from "@/components/common/BlankableNumberInput";
 import FinancialsLrAutocomplete from "./FinancialsLrAutocomplete";
 import {
+  ADVANCE_HIRE_TYPE_OPTIONS,
   LORRY_EXPENSE_STATUS_SELECT_OPTIONS,
   LORRY_EXPENSE_TDS_PERCENTAGE_OPTIONS,
   validateLorryExpense,
   type FinancialsLrCommercial,
   type LorryExpense,
+  type AdvanceHireType,
   type LorryExpenseStatus,
 } from "./lorryExpense.schema";
 import {
   getBeneficiaryNameSuggestions,
   getBrokerNameSuggestions,
   getLorryExpenseByLrId,
+  getPodUnloadingWeight,
   type LorryExpenseRecord,
 } from "@/components/services/lorryExpense.service";
 import type { LRRecord } from "@/components/services/lr.service";
@@ -36,6 +39,7 @@ import {
   type LR,
 } from "@/components/lr/lr.schema";
 import { calculateLR } from "@/lib/calculations/lrCalculations";
+import { estimateAdvance, withPodUnloadingWeight } from "@/lib/calculations/financialsWeights";
 import {
   calculateFinancialProfitLoss,
   calculateLorrySettlement,
@@ -87,6 +91,7 @@ const emptyExpense: LorryExpense = {
   finalAmountPaid: 0,
   balancePaidOn: "",
   remarks: "",
+  advanceHireType: "Per Ton (Loading)",
 };
 
 function toEditableExpense(record: LorryExpenseRecord): LorryExpense {
@@ -243,6 +248,18 @@ export default function LorryExpenseDialog({
     wasOpenRef.current = open;
   }, [open, lr]);
 
+  // The POD's unloading weight for the chosen LR (calculation only).
+  const [podUnloadingWeight, setPodUnloadingWeight] = useState(0);
+  const workingLrNumber = workingLr?.lrNumber ?? "";
+  useEffect(() => {
+    let cancelled = false;
+    if (!workingLrNumber) return;
+    getPodUnloadingWeight(workingLrNumber)
+      .then((weight) => { if (!cancelled) setPodUnloadingWeight(weight); })
+      .catch((error) => console.error(error));
+    return () => { cancelled = true; setPodUnloadingWeight(0); };
+  }, [workingLrNumber]);
+
   async function handleSelectLR(next: LRRecord) {
     const lrId = String(next.id);
     setSelectedLR(next);
@@ -276,7 +293,11 @@ export default function LorryExpenseDialog({
     setValues((prev) => ({ ...prev, lrId: "", dieselAdvance: 0 }));
   }
 
-  const lrCalc = workingLr ? calculateLR(workingLr) : null;
+  // Hire/bill use the POD's unloading weight (the LR's own field stays 0).
+  const lrCalc = workingLr ? calculateLR(withPodUnloadingWeight(workingLr, podUnloadingWeight)) : null;
+  const advanceEstimate = workingLr
+    ? estimateAdvance(workingLr, values.advanceHireType ?? "Per Ton (Loading)", podUnloadingWeight)
+    : 0;
   const settlement = calculateLorrySettlement({
     lorryHireAmount: lrCalc?.lorryHireAmount ?? 0,
     driverAdvance: values.driverAdvance,
@@ -426,7 +447,10 @@ export default function LorryExpenseDialog({
                 <ReadOnlyField label="Vehicle Number" value={selectedLR.vehicleNumber} />
                 <ReadOnlyField label="Driver Name" value={selectedLR.driverName} />
                 <ReadOnlyField label="Loading Weight" value={String(workingLr.loadingWeight)} />
-                <ReadOnlyField label="Unloading Weight" value={String(workingLr.unloadingWeight)} />
+                <ReadOnlyField
+                  label="Unloading Weight (POD)"
+                  value={podUnloadingWeight ? String(podUnloadingWeight) : "POD not created yet"}
+                />
               </div>
             )}
           </div>
@@ -538,12 +562,25 @@ export default function LorryExpenseDialog({
                     onChange={(value) => updateCommercial("lorryHireGuaranteedWeight", value)}
                   />
                 </FormField>
-                <FormField label="Hire Amount" htmlFor="fin-hire-amount">
+                <FormField label="Hire Amount" htmlFor="fin-hire-amount"
+                  hint={workingLr.lorryHireType === "Per Ton (Unloading)" && !podUnloadingWeight ? "Known after the POD (unloading weight)." : undefined}>
                   <Input
                     id="fin-hire-amount"
                     readOnly
                     value={(lrCalc?.lorryHireAmount ?? 0).toFixed(2)}
                   />
+                </FormField>
+                <FormSelect
+                  label="Hire type for advance"
+                  id="fin-advance-hire-type"
+                  value={values.advanceHireType ?? "Per Ton (Loading)"}
+                  onValueChange={(value) => updateExpense("advanceHireType", value as AdvanceHireType)}
+                  disabled={readOnly}
+                  options={ADVANCE_HIRE_TYPE_OPTIONS.map((option) => ({ value: option, label: option }))}
+                />
+                <FormField label="Advance amount (estimate)" htmlFor="fin-advance-estimate"
+                  hint="Guide only: Hire Rate × weight for the advance hire type. Enter the advance you actually pay below.">
+                  <Input id="fin-advance-estimate" readOnly value={advanceEstimate.toFixed(2)} />
                 </FormField>
               </div>
             </FormSection>

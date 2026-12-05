@@ -64,6 +64,7 @@ function fromRow(row: Record<string, unknown>): LorryExpenseRecord {
   if (record.otherDeduction == null) record.otherDeduction = 0;
   if (record.finalAmountPaid == null) record.finalAmountPaid = 0;
   if (record.remarks == null) record.remarks = "";
+  if (record.advanceHireType == null) record.advanceHireType = "Per Ton (Loading)";
   record.expenseStatus = normalizeExpenseStatus(record.expenseStatus);
   // Live `lorry_expenses.lr_id` is uuid; keep a string for Zod / UI.
   record.lrId = String(record.lrId ?? "");
@@ -206,17 +207,94 @@ export interface PendingAdvancePayment {
   amount: number;
 }
 
+/** A saved bulk payment (migration 131) — what the JPG receipt shows. */
+export interface PaymentReceipt {
+  receiptNo: string;
+  kind: "advance" | "balance";
+  beneficiary: string;
+  paymentDate: string;
+  total: number;
+  creditUsed: number;
+  amountPaid: number;
+  lines: { lrNumber: string; vehicleNumber: string; lrDate: string; route: string; kind: string; amount: number }[];
+}
+
+function toReceipt(data: unknown): PaymentReceipt {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const lines = Array.isArray(d.lines) ? (d.lines as Record<string, unknown>[]) : [];
+  return {
+    receiptNo: String(d.receiptNo ?? ""),
+    kind: d.kind === "balance" ? "balance" : "advance",
+    beneficiary: String(d.beneficiary ?? ""),
+    paymentDate: String(d.paymentDate ?? ""),
+    total: Number(d.total ?? 0),
+    creditUsed: Number(d.creditUsed ?? 0),
+    amountPaid: Number(d.amountPaid ?? 0),
+    lines: lines.map((l) => ({
+      lrNumber: String(l.lrNumber ?? ""),
+      vehicleNumber: String(l.vehicleNumber ?? ""),
+      lrDate: String(l.lrDate ?? ""),
+      route: String(l.route ?? ""),
+      kind: String(l.kind ?? ""),
+      amount: Number(l.amount ?? 0),
+    })),
+  };
+}
+
+/** Advances: fills only the paid dates; amount paid + credit must equal the ticked total. */
 export async function payPendingAdvances(
   items: PendingAdvancePayment[],
   paymentDate: string,
-  amountPaid: number
-): Promise<{ advancesPaid: number; total: number }> {
+  amountPaid: number,
+  creditUsed: number,
+  beneficiary: string
+): Promise<PaymentReceipt> {
   const { data, error } = await supabase.rpc("pay_pending_advances", {
     p_items: items.map((i) => ({ expense_id: i.expenseId, slot: i.slot, amount: i.amount })),
     p_payment_date: paymentDate,
     p_amount: amountPaid,
+    p_credit_used: creditUsed,
+    p_beneficiary: beneficiary,
   });
   if (error) throw error;
-  const d = (data ?? {}) as Record<string, unknown>;
-  return { advancesPaid: Number(d.advancesPaid ?? 0), total: Number(d.total ?? 0) };
+  return toReceipt(data);
+}
+
+/** Balances (POD created): adds to Final Amount Paid and sets Balance Paid On. */
+export async function payLrBalances(
+  items: { expenseId: number; amount: number }[],
+  paymentDate: string,
+  amountPaid: number,
+  creditUsed: number,
+  beneficiary: string
+): Promise<PaymentReceipt> {
+  const { data, error } = await supabase.rpc("pay_lr_balances", {
+    p_items: items.map((i) => ({ expense_id: i.expenseId, amount: i.amount })),
+    p_payment_date: paymentDate,
+    p_amount: amountPaid,
+    p_credit_used: creditUsed,
+    p_beneficiary: beneficiary,
+  });
+  if (error) throw error;
+  return toReceipt(data);
+}
+
+/** Credit already used per beneficiary (upper-cased name), from earlier receipts. */
+export async function getCreditUsedByBeneficiary(): Promise<Map<string, number>> {
+  const { data, error } = await supabase.from("financial_payments").select("beneficiary, credit_used");
+  if (error) throw error;
+  const used = new Map<string, number>();
+  for (const row of data ?? []) {
+    const key = String(row.beneficiary ?? "").trim().toUpperCase();
+    used.set(key, (used.get(key) ?? 0) + (Number(row.credit_used) || 0));
+  }
+  return used;
+}
+
+/** The POD's unloading weight for an LR (0 when no POD yet). Read-only. */
+export async function getPodUnloadingWeight(lrNumber: string): Promise<number> {
+  if (!lrNumber.trim()) return 0;
+  const { data, error } = await supabase.from("pods").select("unloading_weight").eq("lr_number", lrNumber).limit(1);
+  if (error) throw error;
+  return Number(data?.[0]?.unloading_weight ?? 0) || 0;
 }
