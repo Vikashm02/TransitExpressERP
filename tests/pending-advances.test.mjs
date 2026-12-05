@@ -42,3 +42,11 @@ test("Pay advances: user date, amount must match, only dates filled, no 48h limi
   assert.doesNotMatch(mig, /48h|staff_within/);
   assert.doesNotMatch(mig, /public\.lrs/);
 });
+
+test("Pay advances shows all pending advances until a beneficiary is chosen", () => {
+  const dialog = read("components/lorryExpense/PayAdvancesDialog.tsx");
+  assert.match(dialog, /<AllPendingOverview groups=\{groups\} onChoose=\{chooseBeneficiary\} \/>/);
+  assert.match(dialog, /\{ value: ALL_BENEFICIARIES, label: "All beneficiaries \(all pending advances\)" \}/);
+  // Paying stays per beneficiary: the submit button only appears once one is chosen.
+  assert.match(dialog, /\{beneficiary \? \(\s+<Button disabled=/);
+});
