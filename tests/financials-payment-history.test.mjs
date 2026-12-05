@@ -45,6 +45,7 @@ test("receipt share sends searchable details (one line per LR) as the WhatsApp c
 test("computers: WhatsApp button copies the picture and opens WhatsApp with the details typed", () => {
   const dlg = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
   assert.match(dlg, /`whatsapp:\/\/send\?text=\$\{encodeURIComponent\(receiptCaption\(receipt\)\)\}`/);
-  assert.match(dlg, /const copied = navigator\.clipboard\.write\(\[new ClipboardItem\(\{ "image\/png": images\.png \}\)\]\);/);
+  // Picture copied first, WhatsApp opened only after the copy worked.
+  assert.match(dlg, /\.write\(\[new ClipboardItem\(\{ "image\/png": images\.png \}\)\]\)\s*\.then\(\(\) => \{\s*setWhatsAppHint\([\s\S]*?link\.click\(\);/);
   assert.match(dlg, /\{isComputer \? \(/);
 });
