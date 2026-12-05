@@ -11,6 +11,10 @@ export const LORRY_EXPENSE_TDS_PERCENTAGE_OPTIONS = [0, 1] as const;
 
 /** Expense entry workflow status (migration 032). */
 export const LORRY_EXPENSE_STATUS_OPTIONS = ["pending", "completed"] as const;
+
+/** Hire type used only to ESTIMATE the advance (migration 131). */
+export const ADVANCE_HIRE_TYPE_OPTIONS = ["Fixed", "Per Ton (Loading)", "Per Ton (Unloading)", "Guaranteed Weight"] as const;
+export type AdvanceHireType = (typeof ADVANCE_HIRE_TYPE_OPTIONS)[number];
 export type LorryExpenseStatus = (typeof LORRY_EXPENSE_STATUS_OPTIONS)[number];
 
 export const LORRY_EXPENSE_STATUS_SELECT_OPTIONS = [
@@ -38,6 +42,7 @@ export const lorryExpenseSchema = z.object({
     .min(1, "Select an LR.")
     .uuid("Select an LR."),
   expenseStatus: z.enum(LORRY_EXPENSE_STATUS_OPTIONS),
+  advanceHireType: z.enum(ADVANCE_HIRE_TYPE_OPTIONS).default("Per Ton (Loading)"),
   /** Draft vs finalized Financials entry (migration 034). */
   entryStatus: z.enum(["draft", "final"]).default("final"),
   driverAdvance: nonNegativeNumber("Cannot be negative."),

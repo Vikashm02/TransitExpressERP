@@ -9,24 +9,35 @@ import FormSelect from "@/components/ui/FormSelect";
 import FormDatePicker from "@/components/ui/FormDatePicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { payPendingAdvances } from "@/components/services/lorryExpense.service";
+import {
+  payLrBalances,
+  payPendingAdvances,
+  type PaymentReceipt,
+} from "@/components/services/lorryExpense.service";
 import { pendingAdvances } from "@/lib/calculations/lorrySettlement";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 import type { LorryExpenseListRow } from "./LorryExpenseTable";
 
+export type PayMode = "advance" | "balance";
+
 interface PayAdvancesDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** "advance" = pending (undated) advances; "balance" = POD-done LRs with balance payable. */
+  mode?: PayMode;
   rows: LorryExpenseListRow[];
+  /** Credit already used per beneficiary (upper-cased name), from earlier receipts. */
+  creditUsedByBeneficiary?: Map<string, number>;
   /** Beneficiary to start with (e.g. the list's beneficiary filter). */
   initialBeneficiary?: string;
-  onPaid: () => void | Promise<void>;
+  onPaid: (receipt: PaymentReceipt) => void | Promise<void>;
 }
 
 const NO_BENEFICIARY = "__none__";
 const ALL_BENEFICIARIES = "__all__";
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const key = (name: string) => name.trim().toUpperCase();
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Local calendar day (YYYY-MM-DD) — same as the list's "Advance entered on" filter. */
 function localDay(value: string | null | undefined): string {
@@ -39,61 +50,87 @@ function localDay(value: string | null | undefined): string {
 interface PendingLine {
   id: string;
   expenseId: number;
+  /** Advance slot (advance mode only). */
   slot: 1 | 2;
   amount: number;
   lrNumber: string;
   lrDate: string;
   vehicleNumber: string;
   enteredOn: string;
+  label: string;
+}
+
+interface Group {
+  label: string;
+  lines: PendingLine[];
+  /** Earlier overpayment not yet used (POD-done LRs where more was paid than the final amount). */
+  credit: number;
 }
 
 /**
- * Pay all pending (undated) advances of one beneficiary at once. The user
- * picks the payment date and types the amount paid; it must equal the total
- * of the ticked advances. Only the paid dates are filled (migration 130).
+ * Pay pending advances (mode "advance") or balances (mode "balance") of one
+ * beneficiary at once. The user picks the payment date and types the amount
+ * paid; it must equal the ticked total minus any credit used. Before a
+ * beneficiary is chosen, every pending line is shown. Migrations 130/131.
  */
-export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBeneficiary, onPaid }: PayAdvancesDialogProps) {
+export default function PayAdvancesDialog({
+  open, onOpenChange, mode = "advance", rows, creditUsedByBeneficiary, initialBeneficiary, onPaid,
+}: PayAdvancesDialogProps) {
+  const isBalance = mode === "balance";
   const groups = useMemo(() => {
-    const map = new Map<string, { label: string; lines: PendingLine[] }>();
+    const map = new Map<string, Group>();
+    const groupFor = (row: LorryExpenseListRow) => {
+      const name = row.beneficiaryName?.trim() ?? "";
+      const groupKey = name ? key(name) : NO_BENEFICIARY;
+      const group = map.get(groupKey) ?? { label: name || "No beneficiary name", lines: [], credit: 0 };
+      map.set(groupKey, group);
+      return group;
+    };
     for (const row of rows) {
       if (row.entryStatus === "draft") continue;
-      for (const p of pendingAdvances(row)) {
-        const name = row.beneficiaryName?.trim() ?? "";
-        const groupKey = name ? key(name) : NO_BENEFICIARY;
-        const group = map.get(groupKey) ?? { label: name || "No beneficiary name", lines: [] };
-        group.lines.push({
-          id: `${row.id}-${p.slot}`,
-          expenseId: row.id,
-          slot: p.slot,
-          amount: p.amount,
-          lrNumber: row.lrNumber,
-          lrDate: row.lrDate,
-          vehicleNumber: row.vehicleNumber,
-          enteredOn: localDay(row.created_at),
-        });
-        map.set(groupKey, group);
+      const base = { expenseId: row.id, lrNumber: row.lrNumber, lrDate: row.lrDate, vehicleNumber: row.vehicleNumber, enteredOn: localDay(row.created_at) };
+      // Overpayment credit: POD done, everything paid is more than the final amount.
+      if (row.hasPod && row.balancePayable < 0) groupFor(row).credit += -row.balancePayable;
+      if (isBalance) {
+        if (row.hasPod && row.balancePayable > 0 && !row.balancePaidOn) {
+          groupFor(row).lines.push({ ...base, id: `${row.id}-bal`, slot: 1, amount: round2(row.balancePayable), label: "Balance" });
+        }
+      } else {
+        for (const p of pendingAdvances(row)) {
+          groupFor(row).lines.push({ ...base, id: `${row.id}-${p.slot}`, slot: p.slot, amount: p.amount, label: `Driver Advance ${p.slot}` });
+        }
       }
     }
+    for (const [groupKey, group] of map) {
+      group.credit = Math.max(0, round2(group.credit - (creditUsedByBeneficiary?.get(groupKey === NO_BENEFICIARY ? "" : groupKey) ?? 0)));
+      if (group.lines.length === 0) map.delete(groupKey);
+    }
     return map;
-  }, [rows]);
+  }, [rows, isBalance, creditUsedByBeneficiary]);
 
   const startKey = initialBeneficiary?.trim() && groups.has(key(initialBeneficiary)) ? key(initialBeneficiary) : "";
   const [beneficiary, setBeneficiary] = useState(startKey);
-  const lines = groups.get(beneficiary)?.lines ?? [];
+  const group = groups.get(beneficiary);
+  const lines = group?.lines ?? [];
   const [ticked, setTicked] = useState<Set<string>>(() => new Set((groups.get(startKey)?.lines ?? []).map((l) => l.id)));
+  const [useCredit, setUseCredit] = useState(true);
   const [paymentDate, setPaymentDate] = useState("");
   const [amountText, setAmountText] = useState("");
   const [saving, setSaving] = useState(false);
 
   const selected = lines.filter((l) => ticked.has(l.id));
-  const total = selected.reduce((sum, l) => sum + l.amount, 0);
+  const total = round2(selected.reduce((sum, l) => sum + l.amount, 0));
+  const creditUsed = useCredit ? Math.min(group?.credit ?? 0, total) : 0;
+  const toPay = round2(total - creditUsed);
   const amount = amountText.trim() === "" ? null : Number(amountText.replace(/,/g, ""));
-  const mismatch = amount !== null && Math.round(amount * 100) !== Math.round(total * 100);
+  const mismatch = amount !== null && Math.round(amount * 100) !== Math.round(toPay * 100);
+  const noun = isBalance ? "balance" : "advance";
 
   function chooseBeneficiary(choice: string) {
     const next = choice === ALL_BENEFICIARIES ? "" : choice;
     setBeneficiary(next);
     setTicked(new Set((groups.get(next)?.lines ?? []).map((l) => l.id)));
+    setUseCredit(true);
     setAmountText("");
   }
 
@@ -108,19 +145,18 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
   async function submit() {
     if (!selected.length || !paymentDate || amount === null) return;
     if (mismatch) {
-      toast.error(`Amount paid ${money(amount)} does not match the total of the ticked advances ${money(total)}. Correct the advance amounts first.`);
+      toast.error(`Amount paid ${money(amount)} does not match ${money(toPay)} (ticked total ${money(total)}${creditUsed ? ` minus credit ${money(creditUsed)}` : ""}).`);
       return;
     }
+    const name = group?.label === "No beneficiary name" ? "" : group?.label ?? "";
     try {
       setSaving(true);
-      const result = await payPendingAdvances(
-        selected.map((l) => ({ expenseId: l.expenseId, slot: l.slot, amount: l.amount })),
-        paymentDate,
-        amount
-      );
-      toast.success(`${result.advancesPaid} advance${result.advancesPaid === 1 ? "" : "s"} marked paid on ${paymentDate} (${money(result.total)}).`);
+      const receipt = isBalance
+        ? await payLrBalances(selected.map((l) => ({ expenseId: l.expenseId, amount: l.amount })), paymentDate, amount, creditUsed, name)
+        : await payPendingAdvances(selected.map((l) => ({ expenseId: l.expenseId, slot: l.slot, amount: l.amount })), paymentDate, amount, creditUsed, name);
+      toast.success(`${receipt.receiptNo}: ${selected.length} ${noun}${selected.length === 1 ? "" : "s"} paid on ${paymentDate} (${money(receipt.amountPaid)}).`);
       onOpenChange(false);
-      await onPaid();
+      await onPaid(receipt);
     } catch (error) {
       console.error(error);
       toast.error(getUserFacingError(error, "Could not record the payment. Nothing was saved."));
@@ -130,15 +166,17 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
   }
 
   const options = Array.from(groups.entries())
-    .map(([value, g]) => ({ value, label: `${g.label} — ${g.lines.length} pending, ${money(g.lines.reduce((s, l) => s + l.amount, 0))}` }))
+    .map(([value, g]) => ({ value, label: `${g.label} — ${g.lines.length} pending, ${money(g.lines.reduce((s, l) => s + l.amount, 0))}${g.credit ? ` · credit ${money(g.credit)}` : ""}` }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
   return (
     <FormDialog
       open={open}
       onOpenChange={(next) => !saving && onOpenChange(next)}
-      title="Pay advances"
-      description="Pending advances are advance amounts entered without a date. Pick the beneficiary, tick what you are paying, choose the payment date and type the amount paid. Only the advance dates are filled; nothing else changes."
+      title={isBalance ? "Pay balance" : "Pay advances"}
+      description={isBalance
+        ? "Balances of LRs whose POD is created (final hire on the POD weight, minus advances and deductions). Pick the beneficiary, tick what you are paying, choose the payment date and type the amount paid."
+        : "Pending advances are advance amounts entered without a date. Pick the beneficiary, tick what you are paying, choose the payment date and type the amount paid. Only the advance dates are filled; nothing else changes."}
       size="xl"
       loading={saving}
       loadingText="Saving payment..."
@@ -147,14 +185,18 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
           <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
           {beneficiary ? (
             <Button disabled={saving || !selected.length || !paymentDate || amount === null || mismatch} onClick={() => void submit()}>
-              Mark {selected.length} advance{selected.length === 1 ? "" : "s"} paid
+              Mark {selected.length} {noun}{selected.length === 1 ? "" : "s"} paid
             </Button>
           ) : null}
         </>
       }
     >
       {groups.size === 0 ? (
-        <p className="text-sm text-muted-foreground">There are no pending advances. An advance is pending when it has an amount but no date.</p>
+        <p className="text-sm text-muted-foreground">
+          {isBalance
+            ? "There are no balances to pay. A balance shows here once the LR's POD is created and something is still payable."
+            : "There are no pending advances. An advance is pending when it has an amount but no date."}
+        </p>
       ) : (
         <div className="space-y-4 text-sm">
           <FormSelect
@@ -163,61 +205,38 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
             value={beneficiary || ALL_BENEFICIARIES}
             placeholder="Choose beneficiary"
             onValueChange={chooseBeneficiary}
-            options={[{ value: ALL_BENEFICIARIES, label: "All beneficiaries (all pending advances)" }, ...options]}
+            options={[{ value: ALL_BENEFICIARIES, label: `All beneficiaries (all pending ${noun}s)` }, ...options]}
           />
 
           {lines.length > 0 ? (
             <>
-              <div className="max-h-[40vh] overflow-auto rounded-lg border">
-                <table className="w-full min-w-[620px]">
-                  <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2">
-                        <input type="checkbox" aria-label="Tick all" className="h-4 w-4 accent-primary"
-                          checked={selected.length === lines.length}
-                          onChange={(e) => setTicked(new Set(e.target.checked ? lines.map((l) => l.id) : []))} />
-                      </th>
-                      <th className="px-3 py-2">LR No.</th>
-                      <th className="px-3 py-2">LR Date</th>
-                      <th className="px-3 py-2">Vehicle</th>
-                      <th className="px-3 py-2">Advance</th>
-                      <th className="px-3 py-2">Entered on</th>
-                      <th className="px-3 py-2 text-right">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((l) => (
-                      <tr key={l.id} className="border-t">
-                        <td className="px-3 py-2">
-                          <input type="checkbox" className="h-4 w-4 accent-primary" checked={ticked.has(l.id)} onChange={() => toggle(l.id)} aria-label={`Tick ${l.lrNumber}`} />
-                        </td>
-                        <td className="px-3 py-2 font-medium">{l.lrNumber}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{l.lrDate}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{l.vehicleNumber || "—"}</td>
-                        <td className="px-3 py-2">Driver Advance {l.slot}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{l.enteredOn}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{money(l.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <LineTable lines={lines} ticked={ticked} onToggle={toggle} onTickAll={(on) => setTicked(new Set(on ? lines.map((l) => l.id) : []))} />
+
+              {group && group.credit > 0 ? (
+                <label className="flex items-start gap-2 rounded-lg border border-emerald-300/60 bg-emerald-50/50 px-3 py-2 dark:bg-emerald-500/10">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} />
+                  <span>
+                    <span className="font-medium">Use credit from earlier overpayment: {money(group.credit)}</span>
+                    <span className="block text-xs text-muted-foreground">Paid more than the final amount on earlier LRs of {group.label}; adjusted in this payment.</span>
+                  </span>
+                </label>
+              ) : null}
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="rounded-lg bg-muted/40 px-3 py-2">
-                  <p className="text-xs text-muted-foreground">Total of ticked advances ({selected.length})</p>
-                  <p className="text-xl font-semibold">{money(total)}</p>
+                  <p className="text-xs text-muted-foreground">Ticked total ({selected.length}){creditUsed ? ` − credit ${money(creditUsed)}` : ""}</p>
+                  <p className="text-xl font-semibold">{money(toPay)}</p>
                 </div>
                 <FormDatePicker label="Payment date" id="pay-adv-date" required value={paymentDate} onChange={setPaymentDate} />
                 <FormField label="Amount paid" htmlFor="pay-adv-amount" required
-                  error={mismatch ? `Does not match the total ${money(total)}. Correct the advance amounts first.` : undefined}>
-                  <Input id="pay-adv-amount" inputMode="decimal" placeholder={String(total)} value={amountText}
+                  error={mismatch ? `Does not match ${money(toPay)}.${isBalance ? "" : " Correct the advance amounts first."}` : undefined}>
+                  <Input id="pay-adv-amount" inputMode="decimal" placeholder={String(toPay)} value={amountText}
                     onChange={(e) => setAmountText(e.target.value.replace(/[^\d.,]/g, ""))} />
                 </FormField>
               </div>
             </>
           ) : (
-            <AllPendingOverview groups={groups} onChoose={chooseBeneficiary} />
+            <AllPendingOverview groups={groups} onChoose={chooseBeneficiary} noun={noun} />
           )}
         </div>
       )}
@@ -225,17 +244,53 @@ export default function PayAdvancesDialog({ open, onOpenChange, rows, initialBen
   );
 }
 
+function LineTable({ lines, ticked, onToggle, onTickAll }: {
+  lines: PendingLine[]; ticked: Set<string>; onToggle: (id: string) => void; onTickAll: (on: boolean) => void;
+}) {
+  return (
+    <div className="max-h-[40vh] overflow-auto rounded-lg border">
+      <table className="w-full min-w-[620px]">
+        <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+          <tr>
+            <th className="px-3 py-2">
+              <input type="checkbox" aria-label="Tick all" className="h-4 w-4 accent-primary"
+                checked={lines.every((l) => ticked.has(l.id))} onChange={(e) => onTickAll(e.target.checked)} />
+            </th>
+            <th className="px-3 py-2">LR No.</th>
+            <th className="px-3 py-2">LR Date</th>
+            <th className="px-3 py-2">Vehicle</th>
+            <th className="px-3 py-2">For</th>
+            <th className="px-3 py-2">Entered on</th>
+            <th className="px-3 py-2 text-right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.id} className="border-t">
+              <td className="px-3 py-2">
+                <input type="checkbox" className="h-4 w-4 accent-primary" checked={ticked.has(l.id)} onChange={() => onToggle(l.id)} aria-label={`Tick ${l.lrNumber}`} />
+              </td>
+              <td className="px-3 py-2 font-medium">{l.lrNumber}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{l.lrDate}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{l.vehicleNumber || "—"}</td>
+              <td className="px-3 py-2">{l.label}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{l.enteredOn}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{money(l.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /**
- * Before a beneficiary is chosen: every pending advance, grouped by
- * beneficiary, with the overall total. Paying is per beneficiary — "Pay"
- * opens that beneficiary's payment (one payment = one beneficiary).
+ * Before a beneficiary is chosen: every pending line, grouped by beneficiary,
+ * with the overall total. Paying is per beneficiary — "Pay" opens that
+ * beneficiary's payment (one payment = one beneficiary).
  */
-function AllPendingOverview({
-  groups,
-  onChoose,
-}: {
-  groups: Map<string, { label: string; lines: PendingLine[] }>;
-  onChoose: (key: string) => void;
+function AllPendingOverview({ groups, onChoose, noun }: {
+  groups: Map<string, Group>; onChoose: (key: string) => void; noun: string;
 }) {
   const ordered = Array.from(groups.entries()).sort((a, b) => a[1].label.localeCompare(b[1].label));
   const grandTotal = ordered.reduce((sum, [, g]) => sum + g.lines.reduce((s, l) => s + l.amount, 0), 0);
@@ -243,7 +298,7 @@ function AllPendingOverview({
   return (
     <div className="space-y-3">
       <div className="rounded-lg bg-muted/40 px-3 py-2">
-        <p className="text-xs text-muted-foreground">All pending advances ({count})</p>
+        <p className="text-xs text-muted-foreground">All pending {noun}s ({count})</p>
         <p className="text-xl font-semibold">{money(grandTotal)}</p>
       </div>
       <div className="max-h-[45vh] overflow-auto rounded-lg border">
@@ -254,7 +309,7 @@ function AllPendingOverview({
               <th className="px-3 py-2">LR No.</th>
               <th className="px-3 py-2">LR Date</th>
               <th className="px-3 py-2">Vehicle</th>
-              <th className="px-3 py-2">Advance</th>
+              <th className="px-3 py-2">For</th>
               <th className="px-3 py-2">Entered on</th>
               <th className="px-3 py-2 text-right">Amount</th>
             </tr>
@@ -269,6 +324,7 @@ function AllPendingOverview({
                         <span className="font-medium">{g.label}</span>
                         <span className="text-xs text-muted-foreground">
                           {g.lines.length} pending · {money(g.lines.reduce((s, x) => s + x.amount, 0))}
+                          {g.credit ? ` · credit ${money(g.credit)}` : ""}
                         </span>
                         <Button size="sm" variant="outline" onClick={() => onChoose(groupKey)} aria-label={`Pay ${g.label}`}>
                           Pay
@@ -279,7 +335,7 @@ function AllPendingOverview({
                   <td className="px-3 py-2 font-medium">{l.lrNumber}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{l.lrDate}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{l.vehicleNumber || "—"}</td>
-                  <td className="px-3 py-2">Driver Advance {l.slot}</td>
+                  <td className="px-3 py-2">{l.label}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{l.enteredOn}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(l.amount)}</td>
                 </tr>

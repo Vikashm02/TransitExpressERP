@@ -16,6 +16,8 @@ interface PageHeaderProps {
   showAddButton?: boolean;
   /** Extra buttons shown just before the main button (e.g. LR "Reserve LR number"). */
   extraActions?: React.ReactNode;
+  /** More buttons shown before `extraActions`. */
+  secondaryActions?: React.ReactNode;
 }
 
 export default function PageHeader({
@@ -26,6 +28,7 @@ export default function PageHeader({
   subtitle,
   showAddButton = true,
   extraActions,
+  secondaryActions,
 }: PageHeaderProps) {
   return (
     <div className="mb-5 flex flex-col gap-4 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
@@ -41,8 +44,9 @@ export default function PageHeader({
         </p>
       </div>
 
-      {(extraActions || showAddButton) && (
+      {(secondaryActions || extraActions || showAddButton) && (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          {secondaryActions}
           {extraActions}
           {showAddButton && (
             <Button

@@ -28,6 +28,8 @@ export interface LorryExpenseListRow extends LorryExpenseRecord {
   totalPaid: number;
   /** Advance amounts entered without a date (planned, not paid yet). */
   pendingAdvance: number;
+  /** POD created for this LR (balance can be paid). */
+  hasPod: boolean;
 }
 
 interface LorryExpenseTableProps {

@@ -118,3 +118,28 @@ export async function sharePdfNatively(
     throw error;
   }
 }
+
+/**
+ * Shares a generated image (e.g. a payment receipt JPG) through the Android
+ * app's native chooser, where WhatsApp appears. Browser callers get `false`.
+ */
+export async function shareImageNatively(
+  file: File,
+  options: { title: string; text?: string; dialogTitle?: string }
+): Promise<boolean> {
+  if (!isNativeAndroid() || !file.type.startsWith("image/")) return false;
+  if (!Capacitor.isPluginAvailable("Share") || !Capacitor.isPluginAvailable("Filesystem")) return false;
+
+  const filename = file.name.replace(/[^a-z0-9._ -]/gi, "-").replace(/-+/g, "-") || "receipt.jpg";
+  const shareDirectory = `${SHARE_DIRECTORY}/${Date.now()}`;
+  const path = `${shareDirectory}/${filename}`;
+  try {
+    const { uri } = await Filesystem.writeFile({ path, directory: Directory.Cache, data: await fileToBase64(file), recursive: true });
+    await Share.share({ files: [uri], title: options.title, text: options.text, dialogTitle: options.dialogTitle ?? "Share receipt" });
+    scheduleCacheCleanup(shareDirectory);
+    return true;
+  } catch (error) {
+    await Filesystem.rmdir({ path: shareDirectory, directory: Directory.Cache, recursive: true }).catch(() => {});
+    throw error;
+  }
+}

@@ -34,7 +34,8 @@ test("Financials screens pass the advance dates; filter, summary and Pay advance
 test("Pay advances: user date, amount must match, only dates filled, no 48h limit", () => {
   const dialog = read("components/lorryExpense/PayAdvancesDialog.tsx");
   assert.match(dialog, /const \[paymentDate, setPaymentDate\] = useState\(""\);/, "payment date is never pre-filled");
-  assert.match(dialog, /const mismatch = amount !== null && Math\.round\(amount \* 100\) !== Math\.round\(total \* 100\);/);
+  assert.match(dialog, /const mismatch = amount !== null && Math\.round\(amount \* 100\) !== Math\.round\(toPay \* 100\);/);
+  assert.match(dialog, /const toPay = round2\(total - creditUsed\);/);
   const mig = read("database/migrations/130_pay_pending_advances.sql");
   assert.match(mig, /update public\.lorry_expenses set driver_advance_1_date = p_payment_date where id = v_row\.id;/);
   assert.match(mig, /update public\.lorry_expenses set driver_advance_2_date = p_payment_date where id = v_row\.id;/);
@@ -45,8 +46,8 @@ test("Pay advances: user date, amount must match, only dates filled, no 48h limi
 
 test("Pay advances shows all pending advances until a beneficiary is chosen", () => {
   const dialog = read("components/lorryExpense/PayAdvancesDialog.tsx");
-  assert.match(dialog, /<AllPendingOverview groups=\{groups\} onChoose=\{chooseBeneficiary\} \/>/);
-  assert.match(dialog, /\{ value: ALL_BENEFICIARIES, label: "All beneficiaries \(all pending advances\)" \}/);
+  assert.match(dialog, /<AllPendingOverview groups=\{groups\} onChoose=\{chooseBeneficiary\} noun=\{noun\} \/>/);
+  assert.match(dialog, /\{ value: ALL_BENEFICIARIES, label: `All beneficiaries \(all pending \$\{noun\}s\)` \}/);
   // Paying stays per beneficiary: the submit button only appears once one is chosen.
   assert.match(dialog, /\{beneficiary \? \(\s+<Button disabled=/);
 });

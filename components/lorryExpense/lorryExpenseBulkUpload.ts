@@ -352,6 +352,7 @@ export async function parseAndValidateLorryExpenseUpload(
       finalAmountPaid: parseNumber("Final Amount Paid"),
       balancePaidOn: parseDate("Balance Paid On"),
       remarks: cellValue(row, "Remarks"),
+      advanceHireType: "Per Ton (Loading)",
     };
 
     const priorCommercial: LRFinancialsCommercialPatch = {

@@ -5,8 +5,9 @@ import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColum
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, HandCoins, IndianRupee, Upload, Wallet } from "lucide-react";
-import PayAdvancesDialog from "./PayAdvancesDialog";
+import { Banknote, FileDown, HandCoins, IndianRupee, Upload, Wallet } from "lucide-react";
+import PayAdvancesDialog, { type PayMode } from "./PayAdvancesDialog";
+import PaymentReceiptShareDialog from "./PaymentReceiptShareDialog";
 
 import PageHeader from "@/components/ui/PageHeader";
 import LearningPageChrome from "@/components/help/LearningPageChrome";
@@ -30,6 +31,8 @@ import {
   createLorryExpense,
   deleteLorryExpense,
   getBeneficiaryNameSuggestions,
+  getCreditUsedByBeneficiary,
+  type PaymentReceipt,
   getBrokerNameSuggestions,
   getLorryExpenses,
   updateLorryExpense,
@@ -38,6 +41,8 @@ import {
 import { getLRs, updateLRFinancials, type LRRecord } from "@/components/services/lr.service";
 import { syncVehicleOwnerFromBroker } from "@/components/services/vehicle.service";
 import { calculateLR } from "@/lib/calculations/lrCalculations";
+import { estimateAdvance, withPodUnloadingWeight } from "@/lib/calculations/financialsWeights";
+import { getPods } from "@/components/services/pod.service";
 import {
   calculateFinancialProfitLoss,
   pendingAdvances,
@@ -90,6 +95,8 @@ export default function LorryExpenseListPage() {
 
   const [expenses, setExpenses] = useState<LorryExpenseRecord[]>([]);
   const [lrs, setLrs] = useState<LRRecord[]>([]);
+  /** POD unloading weight by LR number — present means the POD is created. */
+  const [podWeightByLr, setPodWeightByLr] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -103,6 +110,9 @@ export default function LorryExpenseListPage() {
   const [advanceFilter, setAdvanceFilter] = useState<"all" | "pending">("all");
   const [advanceEnteredOn, setAdvanceEnteredOn] = useState("");
   const [payOpen, setPayOpen] = useState(false);
+  const [payMode, setPayMode] = useState<PayMode>("advance");
+  const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
+  const [creditUsedByBeneficiary, setCreditUsedByBeneficiary] = useState<Map<string, number>>(new Map());
   const [payKey, setPayKey] = useState(0);
   const [brokerSuggestions, setBrokerSuggestions] = useState<string[]>([]);
   const [beneficiarySuggestions, setBeneficiarySuggestions] = useState<string[]>([]);
@@ -121,14 +131,18 @@ export default function LorryExpenseListPage() {
   async function loadData() {
     try {
       setLoading(true);
-      const [expenseData, lrData, brokers, beneficiaries] = await Promise.all([
+      const [expenseData, lrData, brokers, beneficiaries, podData] = await Promise.all([
         getLorryExpenses(),
         getLRs(),
         getBrokerNameSuggestions(),
         getBeneficiaryNameSuggestions(),
+        getPods(),
       ]);
       setExpenses(expenseData);
       setLrs(lrData);
+      setPodWeightByLr(new Map(podData.map((pod) => [pod.lrNumber, Number(pod.unloadingWeight) || 0])));
+      // Credit already used in earlier receipts (empty before migration 131).
+      setCreditUsedByBeneficiary(await getCreditUsedByBeneficiary().catch(() => new Map<string, number>()));
       setBrokerSuggestions(brokers);
       setBeneficiarySuggestions(beneficiaries);
     } catch (error) {
@@ -144,7 +158,9 @@ export default function LorryExpenseListPage() {
       expenses
         .map((expense) => {
           const lr = lrs.find((record) => String(record.id) === String(expense.lrId));
-          const calc = lr ? calculateLR(lr) : null;
+          const podWeight = lr ? podWeightByLr.get(lr.lrNumber) : undefined;
+          // Hire/bill on the POD's unloading weight (the LR's own field stays 0).
+          const calc = lr ? calculateLR(withPodUnloadingWeight(lr, podWeight)) : null;
           const settlement = calculateLorrySettlement({
             lorryHireAmount: calc?.lorryHireAmount ?? 0,
             driverAdvance: expense.driverAdvance,
@@ -184,10 +200,11 @@ export default function LorryExpenseListPage() {
               (expense.driverAdvance2Date ? expense.driverAdvance2 : 0) +
               expense.finalAmountPaid,
             pendingAdvance: pendingAdvances(expense).reduce((sum, p) => sum + p.amount, 0),
+            hasPod: podWeight !== undefined,
           };
         })
         .filter((row) => Boolean(row.lrNumber)),
-    [expenses, lrs]
+    [expenses, lrs, podWeightByLr]
   );
 
   const filteredRows = useMemo(() => {
@@ -432,6 +449,12 @@ export default function LorryExpenseListPage() {
     }
   }
 
+  function openPay(mode: PayMode) {
+    setPayMode(mode);
+    setPayKey((k) => k + 1);
+    setPayOpen(true);
+  }
+
   function clearFilters() {
     setFromDate("");
     setToDate("");
@@ -456,13 +479,18 @@ export default function LorryExpenseListPage() {
               variant="outline"
               size="lg"
               className="w-full min-h-10 sm:w-auto"
-              onClick={() => {
-                setPayKey((k) => k + 1);
-                setPayOpen(true);
-              }}
+              onClick={() => openPay("advance")}
             >
               <HandCoins className="mr-2 h-4 w-4" />
               Pay advances
+            </Button>
+          ) : null
+        }
+        secondaryActions={
+          canCreate || canEdit ? (
+            <Button variant="outline" size="lg" className="w-full min-h-10 sm:w-auto" onClick={() => openPay("balance")}>
+              <Banknote className="mr-2 h-4 w-4" />
+              Pay balance
             </Button>
           ) : null
         }
@@ -582,10 +610,7 @@ export default function LorryExpenseListPage() {
             {(canCreate || canEdit) && pendingSummary.advances > 0 ? (
               <Button
                 variant="outline"
-                onClick={() => {
-                  setPayKey((k) => k + 1);
-                  setPayOpen(true);
-                }}
+                onClick={() => openPay("advance")}
               >
                 <HandCoins className="mr-2 h-4 w-4" />
                 Pay these advances
@@ -635,7 +660,7 @@ export default function LorryExpenseListPage() {
             { header: "Vehicle Number", value: (r) => r.vehicleNumber },
             { header: "Driver Name", value: (r) => lrOf(r)?.driverName },
             { header: "Loading Weight", value: (r) => lrOf(r)?.loadingWeight },
-            { header: "Unloading Weight", value: (r) => lrOf(r)?.unloadingWeight },
+            { header: "Unloading Weight (POD)", value: (r) => podWeightByLr.get(r.lrNumber) ?? "" },
             { header: "Expense Status", value: (r) => r.expenseStatus },
             { header: "Bill Rate", value: (r) => lrOf(r)?.billRate },
             { header: "Bill Rate Type", value: (r) => lrOf(r)?.billRateType },
@@ -645,6 +670,14 @@ export default function LorryExpenseListPage() {
             { header: "Hire Type", value: (r) => lrOf(r)?.lorryHireType },
             { header: "Hire Guaranteed Weight", value: (r) => lrOf(r)?.lorryHireGuaranteedWeight },
             { header: "Hire Amount", value: (r) => r.lorryHireAmount },
+            { header: "Hire type for advance", value: (r) => r.advanceHireType },
+            {
+              header: "Advance amount (estimate)",
+              value: (r) => {
+                const lr = lrOf(r);
+                return lr ? estimateAdvance(lr, r.advanceHireType ?? "Per Ton (Loading)", podWeightByLr.get(r.lrNumber)) : "";
+              },
+            },
             { header: "Driver Advance 1", value: (r) => r.driverAdvance },
             { header: "Driver Advance 1 Date", value: (r) => r.driverAdvance1Date },
             { header: "Driver Advance 2", value: (r) => r.driverAdvance2 },
@@ -688,13 +721,19 @@ export default function LorryExpenseListPage() {
       />
 
       <PayAdvancesDialog
-        key={payKey}
+        key={`${payMode}-${payKey}`}
         open={payOpen}
         onOpenChange={setPayOpen}
+        mode={payMode}
         rows={rows}
+        creditUsedByBeneficiary={creditUsedByBeneficiary}
         initialBeneficiary={beneficiaryFilter}
-        onPaid={loadData}
+        onPaid={async (saved) => {
+          setReceipt(saved);
+          await loadData();
+        }}
       />
+      <PaymentReceiptShareDialog receipt={receipt} onOpenChange={(o) => { if (!o) setReceipt(null); }} />
 
       <LorryExpenseTable
         rows={filteredRows}
