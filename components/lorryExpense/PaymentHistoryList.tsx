@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Share2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Paperclip, Share2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getPaymentHistory, type PaymentReceipt } from "@/components/services/lorryExpense.service";
+import {
+  BANK_SLIP_ACCEPT,
+  getPaymentHistory,
+  uploadPaymentBankSlip,
+  type PaymentReceipt,
+} from "@/components/services/lorryExpense.service";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -27,6 +33,34 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
   const [receipts, setReceipts] = useState<PaymentReceipt[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState(initialSearch);
+  // Bank slip upload for a payment whose slip came later (one file input, reused).
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [slipFor, setSlipFor] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
+
+  function pickSlip(receiptNo: string) {
+    setSlipFor(receiptNo);
+    if (fileRef.current) {
+      fileRef.current.value = "";
+      fileRef.current.click();
+    }
+  }
+
+  async function uploadSlip(file: File | undefined) {
+    const receiptNo = slipFor;
+    if (!file || !receiptNo) return;
+    try {
+      setUploading(receiptNo);
+      const path = await uploadPaymentBankSlip(receiptNo, file);
+      setReceipts((list) => (list ?? []).map((r) => (r.receiptNo === receiptNo ? { ...r, bankSlipPath: path } : r)));
+      toast.success(`Bank slip attached to ${receiptNo}. Click Share to send the receipt with it.`);
+    } catch (error) {
+      console.error(error);
+      toast.error(getUserFacingError(error, "Could not upload the bank slip."));
+    } finally {
+      setUploading(null);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -54,6 +88,8 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
   const noun = kind === "balance" ? "balance" : "advance";
   return (
     <div className="space-y-3 text-sm">
+      <input ref={fileRef} type="file" accept={BANK_SLIP_ACCEPT} className="hidden" aria-hidden="true" tabIndex={-1}
+        onChange={(e) => void uploadSlip(e.target.files?.[0])} />
       <Input
         aria-label="Search payment history"
         placeholder="Search beneficiary, receipt no., LR no. or vehicle"
@@ -93,9 +129,17 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
                     {r.creditUsed ? <span className="block text-xs text-muted-foreground">+ credit {money(r.creditUsed)}</span> : null}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Button size="sm" variant="outline" onClick={() => onShare(r)} aria-label={`Share ${r.receiptNo}`}>
-                      <Share2 className="mr-1.5 h-3.5 w-3.5" />Share
-                    </Button>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => onShare(r)} aria-label={`Share ${r.receiptNo}`}>
+                        <Share2 className="mr-1.5 h-3.5 w-3.5" />Share
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={uploading !== null} onClick={() => pickSlip(r.receiptNo)}
+                        aria-label={`${r.bankSlipPath ? "Replace" : "Upload"} bank slip for ${r.receiptNo}`}>
+                        <Paperclip className="mr-1.5 h-3.5 w-3.5" />
+                        {uploading === r.receiptNo ? "Uploading..." : r.bankSlipPath ? "Replace slip" : "Upload slip"}
+                      </Button>
+                      {r.bankSlipPath ? <span className="text-xs text-emerald-700 dark:text-emerald-400">Bank slip attached</span> : null}
+                    </div>
                   </td>
                 </tr>
               ))}

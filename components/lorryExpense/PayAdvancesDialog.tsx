@@ -10,8 +10,11 @@ import FormDatePicker from "@/components/ui/FormDatePicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  BANK_SLIP_ACCEPT,
+  bankSlipFileProblem,
   payLrBalances,
   payPendingAdvances,
+  uploadPaymentBankSlip,
   type PaymentReceipt,
 } from "@/components/services/lorryExpense.service";
 import { pendingAdvances } from "@/lib/calculations/lorrySettlement";
@@ -122,6 +125,9 @@ export default function PayAdvancesDialog({
   const [saving, setSaving] = useState(false);
   // Payment history view: earlier receipts of this kind, each can be shared again.
   const [showHistory, setShowHistory] = useState(false);
+  // Optional bank paid slip, uploaded right after the payment is saved.
+  const [bankSlip, setBankSlip] = useState<File | null>(null);
+  const [bankSlipError, setBankSlipError] = useState("");
 
   const selected = lines.filter((l) => ticked.has(l.id));
   const total = round2(selected.reduce((sum, l) => sum + l.amount, 0));
@@ -160,8 +166,17 @@ export default function PayAdvancesDialog({
         ? await payLrBalances(selected.map((l) => ({ expenseId: l.expenseId, amount: l.amount })), paymentDate, amount, creditUsed, name)
         : await payPendingAdvances(selected.map((l) => ({ expenseId: l.expenseId, slot: l.slot, amount: l.amount })), paymentDate, amount, creditUsed, name);
       toast.success(`${receipt.receiptNo}: ${selected.length} ${noun}${selected.length === 1 ? "" : "s"} paid on ${paymentDate} (${money(receipt.amountPaid)}).`);
+      let saved = receipt;
+      if (bankSlip) {
+        try {
+          saved = { ...receipt, bankSlipPath: await uploadPaymentBankSlip(receipt.receiptNo, bankSlip) };
+        } catch (slipError) {
+          console.error(slipError);
+          toast.error(`${receipt.receiptNo} is saved, but the bank slip was not uploaded: ${getUserFacingError(slipError, "upload failed")}. Upload it from Payment history.`, { duration: 10000 });
+        }
+      }
       onOpenChange(false);
-      await onPaid(receipt);
+      await onPaid(saved);
     } catch (error) {
       console.error(error);
       toast.error(getUserFacingError(error, "Could not record the payment. Nothing was saved."));
@@ -252,6 +267,16 @@ export default function PayAdvancesDialog({
                     onChange={(e) => setAmountText(e.target.value.replace(/[^\d.,]/g, ""))} />
                 </FormField>
               </div>
+              <FormField label="Bank paid slip (optional)" htmlFor="pay-bank-slip" error={bankSlipError || undefined}
+                hint="Photo, screenshot or PDF (first page is used), up to 10 MB. It is added below the receipt picture. You can also upload it later from Payment history.">
+                <Input id="pay-bank-slip" type="file" accept={BANK_SLIP_ACCEPT}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    const problem = file ? bankSlipFileProblem(file) : "";
+                    setBankSlipError(problem);
+                    setBankSlip(problem ? null : file);
+                  }} />
+              </FormField>
             </>
           ) : (
             <AllPendingOverview groups={groups} onChoose={chooseBeneficiary} noun={noun} />

@@ -12,7 +12,7 @@ test("edge function: signed-in user, payment read with the user's token, details
   assert.doesNotMatch(fn, /SERVICE_ROLE|service_role/);
   assert.match(fn, /\.from\("financial_payments"\)/);
   assert.doesNotMatch(fn, /\.(insert|update|upsert|delete|rpc)\(/);
-  // Only a JPEG picture from the browser, max 4 MB.
+  // Only a JPEG picture from the browser, max 8 MB.
   assert.match(fn, /image\[0\] !== 0xff \|\| image\[1\] !== 0xd8/);
   assert.match(fn, /attachments: \[\{ filename: `\$\{payment\.receipt_no\}\.jpg`/);
   assert.match(read("supabase/config.toml"), /\[functions\.email-payment-receipt\]\nverify_jwt = false/);

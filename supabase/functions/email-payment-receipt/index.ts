@@ -11,7 +11,7 @@
 // - Signed-in users only. The payment is read with the caller's own token,
 //   so the database's access rules (Financials view permission) decide.
 // - Subject and body are built here from the saved payment, never from the
-//   browser; the browser only supplies the picture (a JPEG, max 4 MB).
+//   browser; the browser only supplies the picture (a JPEG, max 8 MB).
 // - Read-only on the database. Nothing is written.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
@@ -21,7 +21,8 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 const DEFAULT_TO = "haridwar@transjitexpress.com";
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+// The receipt JPG can include the bank paid slip below it (migration 133).
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const LINE_KIND: Record<string, string> = { advance1: "Driver Advance 1", advance2: "Driver Advance 2", balance: "Balance" };
 
@@ -60,7 +61,7 @@ Deno.serve(async (req) => {
 
     const { data: payment, error: paymentError } = await db
       .from("financial_payments")
-      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
+      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, bank_slip_path, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
       .eq("receipt_no", receiptNo)
       .maybeSingle();
     if (paymentError) return json({ error: "Could not read the payment." }, 500);
@@ -80,7 +81,7 @@ Deno.serve(async (req) => {
       "",
       ...lines.map((l) => `${l.lr_number ?? "-"} | ${l.vehicle_number || "-"} | ${LINE_KIND[l.line_kind] ?? l.line_kind} | ${money(l.amount)}`),
       "",
-      "Receipt picture attached.",
+      payment.bank_slip_path ? "Receipt picture attached (bank paid slip included below the receipt)." : "Receipt picture attached.",
       `Sent from Trans-Jit Express ERP by ${userData.user.email ?? "a user"}.`,
     ].join("\n");
 
