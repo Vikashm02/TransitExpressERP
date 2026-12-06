@@ -226,6 +226,8 @@ export interface PaymentReceipt {
   amountPaid: number;
   /** hireRate: the LR's lorry hire rate as printed, e.g. "₹810 / MT (Loading)" ("" if unknown). */
   lines: { lrNumber: string; vehicleNumber: string; lrDate: string; route: string; hireRate: string; kind: string; amount: number }[];
+  /** Bank paid slip in the private "payment-slips" storage ("" when none; migration 133). */
+  bankSlipPath: string;
 }
 
 /** LR lorry hire rate for the slip: "₹810 / MT (Loading)", "₹45,000 Fixed". */
@@ -264,6 +266,7 @@ function toReceipt(data: unknown): PaymentReceipt {
     total: Number(d.total ?? 0),
     creditUsed: Number(d.creditUsed ?? 0),
     amountPaid: Number(d.amountPaid ?? 0),
+    bankSlipPath: "",
     lines: lines.map((l) => ({
       lrNumber: String(l.lrNumber ?? ""),
       vehicleNumber: String(l.vehicleNumber ?? ""),
@@ -329,7 +332,7 @@ export async function getPaymentHistory(kind: "advance" | "balance"): Promise<Pa
   const payments = await fetchAllPages((from, to) =>
     supabase
       .from("financial_payments")
-      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
+      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, bank_slip_path, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
       .eq("kind", kind)
       .order("payment_date", { ascending: false })
       .order("id", { ascending: false })
@@ -360,6 +363,7 @@ export async function getPaymentHistory(kind: "advance" | "balance"): Promise<Pa
     total: Number(p.total_due ?? 0),
     creditUsed: Number(p.credit_used ?? 0),
     amountPaid: Number(p.amount_paid ?? 0),
+    bankSlipPath: String(p.bank_slip_path ?? ""),
     lines: ((p.financial_payment_lines ?? []) as Line[])
       .slice()
       .sort((a, b) => a.id - b.id)
@@ -416,4 +420,47 @@ export async function emailPaymentReceipt(receiptNo: string, jpg: Blob): Promise
   }
   const to = (data as { to?: unknown })?.to;
   return Array.isArray(to) ? to.map(String) : [];
+}
+
+/* ==========================================================
+   BANK PAID SLIP (migration 133) — private "payment-slips" storage.
+   Files are only added, never overwritten or deleted.
+========================================================== */
+
+const BANK_SLIP_BUCKET = "payment-slips";
+const BANK_SLIP_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+};
+export const BANK_SLIP_ACCEPT = Object.keys(BANK_SLIP_TYPES).join(",");
+export const BANK_SLIP_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Message when a picked file cannot be a bank slip, else "". */
+export function bankSlipFileProblem(file: File): string {
+  if (!BANK_SLIP_TYPES[file.type]) return "Bank slip must be a photo/screenshot (JPG, PNG) or a PDF.";
+  if (file.size > BANK_SLIP_MAX_BYTES) return "Bank slip is larger than 10 MB.";
+  return "";
+}
+
+/** Uploads the bank slip for a saved payment and links it. Returns its path. */
+export async function uploadPaymentBankSlip(receiptNo: string, file: File): Promise<string> {
+  const problem = bankSlipFileProblem(file);
+  if (problem) throw new Error(problem);
+  const path = `${receiptNo}/${Date.now()}.${BANK_SLIP_TYPES[file.type]}`;
+  const { error: uploadError } = await supabase.storage
+    .from(BANK_SLIP_BUCKET)
+    .upload(path, file, { contentType: file.type, upsert: false });
+  if (uploadError) throw uploadError;
+  const { error } = await supabase.rpc("set_payment_bank_slip", { p_receipt_no: receiptNo, p_path: path });
+  if (error) throw error;
+  return path;
+}
+
+/** Downloads a bank slip (private storage). */
+export async function downloadPaymentBankSlip(path: string): Promise<Blob> {
+  const { data, error } = await supabase.storage.from(BANK_SLIP_BUCKET).download(path);
+  if (error) throw error;
+  return data;
 }
