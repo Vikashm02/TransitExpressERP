@@ -224,7 +224,33 @@ export interface PaymentReceipt {
   total: number;
   creditUsed: number;
   amountPaid: number;
-  lines: { lrNumber: string; vehicleNumber: string; lrDate: string; route: string; kind: string; amount: number }[];
+  /** hireRate: the LR's lorry hire rate as printed, e.g. "₹810 / MT (Loading)" ("" if unknown). */
+  lines: { lrNumber: string; vehicleNumber: string; lrDate: string; route: string; hireRate: string; kind: string; amount: number }[];
+}
+
+/** LR lorry hire rate for the slip: "₹810 / MT (Loading)", "₹45,000 Fixed". */
+export function formatHireRate(type: unknown, rate: unknown): string {
+  const value = Number(rate);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const amount = `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const kind = String(type ?? "").trim();
+  if (!kind || kind === "Fixed") return `${amount} Fixed`;
+  const perTon = /^Per Ton(?: \((.+)\))?$/.exec(kind);
+  if (perTon) return `${amount} / MT${perTon[1] ? ` (${perTon[1]})` : ""}`;
+  return `${amount} (${kind})`;
+}
+
+/** Adds each LR's lorry hire rate to a just-saved receipt (read-only; the slip still works without it). */
+async function withHireRates(receipt: PaymentReceipt): Promise<PaymentReceipt> {
+  const numbers = Array.from(new Set(receipt.lines.map((l) => l.lrNumber).filter(Boolean)));
+  if (numbers.length === 0) return receipt;
+  const { data, error } = await supabase.from("lrs").select("lr_number, lorry_hire_type, lorry_hire_rate").in("lr_number", numbers);
+  if (error) {
+    console.error("Lorry hire rates for the receipt could not be loaded", error);
+    return receipt;
+  }
+  const rates = new Map((data ?? []).map((lr) => [String(lr.lr_number), formatHireRate(lr.lorry_hire_type, lr.lorry_hire_rate)]));
+  return { ...receipt, lines: receipt.lines.map((l) => ({ ...l, hireRate: rates.get(l.lrNumber) ?? l.hireRate })) };
 }
 
 function toReceipt(data: unknown): PaymentReceipt {
@@ -243,6 +269,7 @@ function toReceipt(data: unknown): PaymentReceipt {
       vehicleNumber: String(l.vehicleNumber ?? ""),
       lrDate: String(l.lrDate ?? ""),
       route: String(l.route ?? ""),
+      hireRate: "",
       kind: String(l.kind ?? ""),
       amount: Number(l.amount ?? 0),
     })),
@@ -265,7 +292,7 @@ export async function payPendingAdvances(
     p_beneficiary: beneficiary,
   });
   if (error) throw error;
-  return toReceipt(data);
+  return withHireRates(toReceipt(data));
 }
 
 /** Balances (POD created): adds to Final Amount Paid and sets Balance Paid On. */
@@ -284,7 +311,7 @@ export async function payLrBalances(
     p_beneficiary: beneficiary,
   });
   if (error) throw error;
-  return toReceipt(data);
+  return withHireRates(toReceipt(data));
 }
 
 const LINE_KIND_LABEL: Record<string, string> = {
@@ -312,12 +339,16 @@ export async function getPaymentHistory(kind: "advance" | "balance"): Promise<Pa
   type Line = { id: number; lr_id: string | null; lr_number: string | null; vehicle_number: string | null; line_kind: string; amount: number };
   const lrIds = Array.from(new Set(payments.flatMap((p) =>
     ((p.financial_payment_lines ?? []) as Line[]).map((l) => l.lr_id).filter((id): id is string => Boolean(id)))));
-  const lrInfo = new Map<string, { lrDate: string; route: string }>();
+  const lrInfo = new Map<string, { lrDate: string; route: string; hireRate: string }>();
   for (let i = 0; i < lrIds.length; i += 200) {
-    const { data, error } = await supabase.from("lrs").select("id, lr_date, from_station, to_station").in("id", lrIds.slice(i, i + 200));
+    const { data, error } = await supabase.from("lrs").select("id, lr_date, from_station, to_station, lorry_hire_type, lorry_hire_rate").in("id", lrIds.slice(i, i + 200));
     if (error) throw error;
     for (const lr of data ?? []) {
-      lrInfo.set(String(lr.id), { lrDate: String(lr.lr_date ?? ""), route: `${lr.from_station ?? ""} → ${lr.to_station ?? ""}` });
+      lrInfo.set(String(lr.id), {
+        lrDate: String(lr.lr_date ?? ""),
+        route: `${lr.from_station ?? ""} → ${lr.to_station ?? ""}`,
+        hireRate: formatHireRate(lr.lorry_hire_type, lr.lorry_hire_rate),
+      });
     }
   }
 
@@ -337,6 +368,7 @@ export async function getPaymentHistory(kind: "advance" | "balance"): Promise<Pa
         vehicleNumber: String(l.vehicle_number ?? ""),
         lrDate: l.lr_id ? lrInfo.get(l.lr_id)?.lrDate ?? "" : "",
         route: l.lr_id ? lrInfo.get(l.lr_id)?.route ?? "" : "",
+        hireRate: l.lr_id ? lrInfo.get(l.lr_id)?.hireRate ?? "" : "",
         kind: LINE_KIND_LABEL[l.line_kind] ?? l.line_kind,
         amount: Number(l.amount ?? 0),
       })),

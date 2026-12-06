@@ -106,21 +106,22 @@ function ReceiptCard({ receipt, company }: { receipt: PaymentReceipt; company: C
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ background: C.brand, color: "#ffffff" }}>
-              {["#", "LR No.", "LR Date", "Vehicle", "Route", isBalance ? "For" : "Advance", "Amount"].map((h, i) => (
-                <th key={h} style={{ padding: "9px 10px", textAlign: i === 6 ? "right" : "left", fontWeight: 600 }}>{h}</th>
+              {["#", "LR No.", "LR Date", "Vehicle", "Route", "Hire rate", isBalance ? "For" : "Advance", "Amount"].map((h, i) => (
+                <th key={h} style={{ padding: "9px 8px", textAlign: i === 7 ? "right" : "left", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {receipt.lines.map((l, i) => (
               <tr key={`${l.lrNumber}-${i}`} style={{ background: i % 2 ? C.soft : "#ffffff", borderBottom: `1px solid ${C.line}` }}>
-                <td style={{ padding: "8px 10px", color: C.muted }}>{i + 1}</td>
-                <td style={{ padding: "8px 10px", fontWeight: 700 }}>{l.lrNumber}</td>
-                <td style={{ padding: "8px 10px" }}>{displayDate(l.lrDate)}</td>
-                <td style={{ padding: "8px 10px" }}>{l.vehicleNumber || "—"}</td>
-                <td style={{ padding: "8px 10px" }}>{l.route}</td>
-                <td style={{ padding: "8px 10px" }}>{l.kind}</td>
-                <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: 600 }}>{money(l.amount)}</td>
+                <td style={{ padding: "8px 8px", color: C.muted }}>{i + 1}</td>
+                <td style={{ padding: "8px 8px", fontWeight: 700 }}>{l.lrNumber}</td>
+                <td style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>{displayDate(l.lrDate)}</td>
+                <td style={{ padding: "8px 8px" }}>{l.vehicleNumber || "—"}</td>
+                <td style={{ padding: "8px 8px" }}>{l.route}</td>
+                <td style={{ padding: "8px 8px" }}>{l.hireRate || "—"}</td>
+                <td style={{ padding: "8px 8px" }}>{l.kind}</td>
+                <td style={{ padding: "8px 8px", textAlign: "right", fontWeight: 600 }}>{money(l.amount)}</td>
               </tr>
             ))}
           </tbody>
