@@ -8,11 +8,11 @@ test("Pay advances / Pay balance: Payment history next to Cancel, each receipt c
   const dialog = read("components/lorryExpense/PayAdvancesDialog.tsx");
   assert.match(dialog, /setShowHistory\(\(v\) => !v\)/);
   assert.match(dialog, /"Payment history"/);
-  assert.match(dialog, /<PaymentHistoryList\s+kind=\{mode\}/);
+  assert.match(dialog, /<PaymentHistoryList\s+key=\{historyRefreshKey\}\s+kind=\{mode\}/);
   // Pay button only on the pay view.
   assert.match(dialog, /\{beneficiary && !showHistory \? \(/);
   const page = read("components/lorryExpense/LorryExpenseListPage.tsx");
-  assert.match(page, /onShareReceipt=\{\(r\) => \{ setReceiptAutoEmail\(false\); setReceipt\(r\); \}\}/);
+  assert.match(page, /onShareReceipt=\{\(r, autoEmail\) => \{ setReceiptAutoEmail\(Boolean\(autoEmail\)\); setReceipt\(r\); \}\}/);
   const list = read("components/lorryExpense/PaymentHistoryList.tsx");
   assert.match(list, /onClick=\{\(\) => onShare\(r\)\}/);
 });

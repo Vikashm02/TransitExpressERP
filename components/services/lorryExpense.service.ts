@@ -228,6 +228,9 @@ export interface PaymentReceipt {
   lines: { lrNumber: string; vehicleNumber: string; lrDate: string; route: string; hireRate: string; kind: string; amount: number }[];
   /** Bank paid slip in the private "payment-slips" storage ("" when none; migration 133). */
   bankSlipPath: string;
+  /** When / to whom the receipt was mailed ("" = not mailed yet; migration 134). */
+  emailedAt: string;
+  emailedTo: string;
 }
 
 /** LR lorry hire rate for the slip: "₹810 / MT (Loading)", "₹45,000 Fixed". */
@@ -267,6 +270,8 @@ function toReceipt(data: unknown): PaymentReceipt {
     creditUsed: Number(d.creditUsed ?? 0),
     amountPaid: Number(d.amountPaid ?? 0),
     bankSlipPath: "",
+    emailedAt: "",
+    emailedTo: "",
     lines: lines.map((l) => ({
       lrNumber: String(l.lrNumber ?? ""),
       vehicleNumber: String(l.vehicleNumber ?? ""),
@@ -332,7 +337,7 @@ export async function getPaymentHistory(kind: "advance" | "balance"): Promise<Pa
   const payments = await fetchAllPages((from, to) =>
     supabase
       .from("financial_payments")
-      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, bank_slip_path, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
+      .select("id, kind, receipt_no, beneficiary, payment_date, total_due, credit_used, amount_paid, bank_slip_path, receipt_emailed_at, receipt_emailed_to, financial_payment_lines(id, lr_id, lr_number, vehicle_number, line_kind, amount)")
       .eq("kind", kind)
       .order("payment_date", { ascending: false })
       .order("id", { ascending: false })
@@ -364,6 +369,8 @@ export async function getPaymentHistory(kind: "advance" | "balance"): Promise<Pa
     creditUsed: Number(p.credit_used ?? 0),
     amountPaid: Number(p.amount_paid ?? 0),
     bankSlipPath: String(p.bank_slip_path ?? ""),
+    emailedAt: String(p.receipt_emailed_at ?? ""),
+    emailedTo: String(p.receipt_emailed_to ?? ""),
     lines: ((p.financial_payment_lines ?? []) as Line[])
       .slice()
       .sort((a, b) => a.id - b.id)
@@ -403,9 +410,9 @@ export async function getPodUnloadingWeight(lrNumber: string): Promise<number> {
  * Emails a saved payment receipt with its JPG to the accounts address
  * (edge function email-payment-receipt). The server builds the subject and
  * details from the saved payment; only the picture is sent from here.
- * Returns the address(es) it went to.
+ * Returns where and when it went (the server also records this on the payment).
  */
-export async function emailPaymentReceipt(receiptNo: string, jpg: Blob): Promise<string[]> {
+export async function emailPaymentReceipt(receiptNo: string, jpg: Blob): Promise<{ to: string[]; emailedAt: string }> {
   const bytes = new Uint8Array(await jpg.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -418,8 +425,11 @@ export async function emailPaymentReceipt(receiptNo: string, jpg: Blob): Promise
     const message = await context?.json?.().then((b: { error?: string }) => b?.error).catch(() => undefined);
     throw new Error(message || "Could not send the receipt email.");
   }
-  const to = (data as { to?: unknown })?.to;
-  return Array.isArray(to) ? to.map(String) : [];
+  const result = (data ?? {}) as { to?: unknown; emailedAt?: unknown };
+  return {
+    to: Array.isArray(result.to) ? result.to.map(String) : [],
+    emailedAt: String(result.emailedAt ?? new Date().toISOString()),
+  };
 }
 
 /* ==========================================================
