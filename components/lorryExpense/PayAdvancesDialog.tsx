@@ -36,7 +36,9 @@ interface PayAdvancesDialogProps {
   initialBeneficiary?: string;
   onPaid: (receipt: PaymentReceipt) => void | Promise<void>;
   /** Opens an earlier receipt's JPG again (Payment history → Share). */
-  onShareReceipt?: (receipt: PaymentReceipt) => void;
+  onShareReceipt?: (receipt: PaymentReceipt, autoEmail?: boolean) => void;
+  /** Changes when a receipt window closes, so the history shows fresh mail status. */
+  historyRefreshKey?: number;
 }
 
 const NO_BENEFICIARY = "__none__";
@@ -80,7 +82,7 @@ interface Group {
  * beneficiary is chosen, every pending line is shown. Migrations 130/131.
  */
 export default function PayAdvancesDialog({
-  open, onOpenChange, mode = "advance", rows, creditUsedByBeneficiary, initialBeneficiary, onPaid, onShareReceipt,
+  open, onOpenChange, mode = "advance", rows, creditUsedByBeneficiary, initialBeneficiary, onPaid, onShareReceipt, historyRefreshKey = 0,
 }: PayAdvancesDialogProps) {
   const isBalance = mode === "balance";
   const groups = useMemo(() => {
@@ -220,9 +222,10 @@ export default function PayAdvancesDialog({
     >
       {showHistory ? (
         <PaymentHistoryList
+          key={historyRefreshKey}
           kind={mode}
           initialSearch={group && group.label !== "No beneficiary name" ? group.label : ""}
-          onShare={(r) => onShareReceipt?.(r)}
+          onShare={(r, autoEmail) => onShareReceipt?.(r, autoEmail)}
         />
       ) : groups.size === 0 ? (
         <p className="text-sm text-muted-foreground">

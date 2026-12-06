@@ -28,7 +28,8 @@ const dmy = (iso: string) => {
 export default function PaymentHistoryList({ kind, initialSearch = "", onShare }: {
   kind: "advance" | "balance";
   initialSearch?: string;
-  onShare: (receipt: PaymentReceipt) => void;
+  /** autoEmail: mail it again (e.g. a bank slip was just attached). */
+  onShare: (receipt: PaymentReceipt, autoEmail?: boolean) => void;
 }) {
   const [receipts, setReceipts] = useState<PaymentReceipt[] | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -52,8 +53,11 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
     try {
       setUploading(receiptNo);
       const path = await uploadPaymentBankSlip(receiptNo, file);
+      const updated = (receipts ?? []).find((r) => r.receiptNo === receiptNo);
       setReceipts((list) => (list ?? []).map((r) => (r.receiptNo === receiptNo ? { ...r, bankSlipPath: path } : r)));
-      toast.success(`Bank slip attached to ${receiptNo}. Click Share to send the receipt with it.`);
+      toast.success(`Bank slip attached to ${receiptNo}. The receipt with the slip is being mailed again.`);
+      // Open the receipt so the picture (now with the slip) is mailed automatically.
+      if (updated) onShare({ ...updated, bankSlipPath: path }, true);
     } catch (error) {
       console.error(error);
       toast.error(getUserFacingError(error, "Could not upload the bank slip."));
@@ -112,6 +116,7 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
                 <th className="px-3 py-2">Beneficiary</th>
                 <th className="px-3 py-2">LRs</th>
                 <th className="px-3 py-2 text-right">Amount paid</th>
+                <th className="px-3 py-2">Mail</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
@@ -127,6 +132,11 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
                   <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                     {money(r.amountPaid)}
                     {r.creditUsed ? <span className="block text-xs text-muted-foreground">+ credit {money(r.creditUsed)}</span> : null}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {r.emailedAt
+                      ? <span className="text-emerald-700 dark:text-emerald-400" title={r.emailedTo}>Sent ✓ {dmy(r.emailedAt.slice(0, 10))}</span>
+                      : <span className="text-amber-700 dark:text-amber-400" title="Opening the receipt (Share) sends it">Not sent</span>}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex flex-col items-end gap-1.5">

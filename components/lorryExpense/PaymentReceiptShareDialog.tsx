@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardList, Copy, Download, Mail, MessageCircle, Share2 } from "lucide-react";
+import { ClipboardList, Copy, Download, MessageCircle, RotateCw, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import FormDialog from "@/components/ui/FormDialog";
@@ -16,7 +16,8 @@ import { amountInWords } from "@/lib/numberToWords";
 interface PaymentReceiptShareDialogProps {
   receipt: PaymentReceipt | null;
   onOpenChange: (open: boolean) => void;
-  /** Just paid: email the receipt automatically once its picture is ready. */
+  /** Just paid / slip just attached: email the receipt automatically once its
+   * picture is ready (also done for a receipt that was never mailed). */
   autoEmail?: boolean;
 }
 
@@ -40,6 +41,15 @@ export function receiptCaption(receipt: PaymentReceipt): string {
     lines.push(`${l.lrNumber} | ${l.vehicleNumber || "-"} | ${l.kind} | ${money(l.amount)}`);
   }
   return lines.join("\n");
+}
+
+/** "to haridwar@… on 06-12-2026 10:42" */
+function mailedText(to: string, at: string): string {
+  const when = at ? new Date(at) : null;
+  const stamp = when && !Number.isNaN(when.getTime())
+    ? `${String(when.getDate()).padStart(2, "0")}-${String(when.getMonth() + 1).padStart(2, "0")}-${when.getFullYear()} ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`
+    : "";
+  return [to ? `to ${to}` : "", stamp ? `on ${stamp}` : ""].filter(Boolean).join(" ");
 }
 
 /** Hex stand-ins for the app's theme tokens, used only while capturing the image. */
@@ -203,8 +213,15 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
   }, [receipt?.bankSlipPath]);
   const captureRef = useRef<HTMLDivElement>(null);
-  // Receipt email to the accounts address (edge function email-payment-receipt).
-  const [email, setEmail] = useState<{ state: "idle" | "sending" | "sent" | "failed"; detail: string }>({ state: "idle", detail: "" });
+  // Receipt mail to the accounts address (edge function email-payment-receipt).
+  // Sent automatically: right after paying, after a slip is attached, or when
+  // a receipt that was never mailed is opened. No manual Email button; Retry
+  // appears only when sending failed.
+  const shouldAutoEmail = autoEmail || !receipt?.emailedAt;
+  const [email, setEmail] = useState<{ state: "idle" | "sending" | "sent" | "failed"; detail: string }>(() =>
+    !autoEmail && receipt?.emailedAt
+      ? { state: "sent", detail: mailedText(receipt.emailedTo, receipt.emailedAt) }
+      : { state: "idle", detail: "" });
   const autoEmailedRef = useRef(false);
   // Stays on screen after the WhatsApp button (a toast would vanish unseen).
   const [whatsAppHint, setWhatsAppHint] = useState("");
@@ -213,7 +230,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
     if (!receipt) return;
     setEmail({ state: "sending", detail: "" });
     emailPaymentReceipt(receipt.receiptNo, jpg)
-      .then((to) => setEmail({ state: "sent", detail: to.join(", ") }))
+      .then((sent) => setEmail({ state: "sent", detail: mailedText(sent.to.join(", "), sent.emailedAt) }))
       .catch((error: Error) => {
         console.error(error);
         setEmail({ state: "failed", detail: error.message || "Could not send the receipt email." });
@@ -263,8 +280,8 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
         .then(([jpg, png]) => {
           if (cancelled) return;
           setImages({ jpg, png });
-          // Just paid: email it once, automatically.
-          if (autoEmail && !autoEmailedRef.current) {
+          // Email it once, automatically (see shouldAutoEmail).
+          if (shouldAutoEmail && !autoEmailedRef.current) {
             autoEmailedRef.current = true;
             sendEmail(jpg);
           }
@@ -373,23 +390,29 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
   }
 
   const ready = images !== null;
+  // The mail is made from this window's picture, so keep it open until sent.
+  const mailPending = shouldAutoEmail && !prepareError && (email.state === "idle" || email.state === "sending");
+  function requestClose(open: boolean) {
+    if (!open && mailPending) {
+      toast.info("Sending the receipt mail. The window can be closed in a moment.");
+      return;
+    }
+    onOpenChange(open);
+  }
   // Phones (and the Android app) use Share; computers get the WhatsApp button.
   const isComputer = mounted && !isNativeAndroid() && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   return (
     <FormDialog
       open={receipt !== null}
-      onOpenChange={onOpenChange}
+      onOpenChange={requestClose}
       title={receipt ? `Payment receipt · ${receipt.receiptNo}` : "Payment receipt"}
       description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list and the details below go with it. On a computer, click WhatsApp: the picture is copied and WhatsApp opens with the details typed; pick the chat and paste the picture."
       size="xl"
       footer={
         <>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+          <Button variant="outline" disabled={mailPending} onClick={() => requestClose(false)}>{mailPending ? "Sending mail..." : "Close"}</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleDownload}><Download className="mr-2 h-4 w-4" />Download</Button>
-          <Button variant="outline" disabled={!ready || email.state === "sending"} onClick={() => images && sendEmail(images.jpg)}>
-            <Mail className="mr-2 h-4 w-4" />{email.state === "sending" ? "Emailing..." : email.state === "sent" || email.state === "failed" ? "Email again" : "Email"}
-          </Button>
           <Button variant="outline" disabled={!receipt} onClick={handleCopyDetails}><ClipboardList className="mr-2 h-4 w-4" />Copy details</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleCopy}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
           {isComputer ? (
@@ -412,11 +435,19 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
       {whatsAppHint ? (
         <p className="mt-3 rounded-lg border border-emerald-300/60 bg-emerald-50/60 px-3 py-2 text-sm dark:bg-emerald-500/10">{whatsAppHint}</p>
       ) : null}
-      {email.state !== "idle" ? (
-        <p className={`mt-3 text-sm ${email.state === "failed" ? "text-destructive" : email.state === "sent" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
-          {email.state === "sending" ? "Emailing the receipt..." : email.state === "sent" ? `Receipt emailed to ${email.detail}.` : `Receipt email not sent: ${email.detail}`}
-        </p>
-      ) : null}
+      <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${email.state === "failed" ? "border-destructive/40 text-destructive" : email.state === "sent" ? "border-emerald-300/60 bg-emerald-50/60 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" : "text-muted-foreground"}`}>
+        <span className="font-medium">Mail status:</span>
+        <span>
+          {email.state === "sent" ? `Sent ✓ ${email.detail}`
+            : email.state === "failed" ? `Not sent: ${email.detail}`
+            : email.state === "sending" ? "Sending..."
+            : prepareError ? "Not sent: the receipt picture could not be made."
+            : "Will be sent as soon as the picture is ready..."}
+        </span>
+        {email.state === "failed" && images ? (
+          <Button size="sm" variant="outline" onClick={() => sendEmail(images.jpg)}><RotateCw className="mr-1.5 h-3.5 w-3.5" />Retry</Button>
+        ) : null}
+      </div>
       {receipt ? (
         <div className="mt-3 space-y-1">
           <p className="text-xs font-medium text-muted-foreground">Details sent with the picture (searchable in WhatsApp)</p>

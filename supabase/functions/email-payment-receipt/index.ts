@@ -12,7 +12,9 @@
 //   so the database's access rules (Financials view permission) decide.
 // - Subject and body are built here from the saved payment, never from the
 //   browser; the browser only supplies the picture (a JPEG, max 8 MB).
-// - Read-only on the database. Nothing is written.
+// - After the email service accepts the mail, records receipt_emailed_at /
+//   receipt_emailed_to on that payment (migration 134) with the server key.
+//   That is the only database write, and only those two columns.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
@@ -98,9 +100,23 @@ Deno.serve(async (req) => {
     });
     if (!res.ok) {
       console.error("[email-payment-receipt] send failed", { status: res.status, receiptNo });
-      return json({ error: "The email service did not accept the email. Try Email again." }, 502);
+      return json({ error: "The email service did not accept the email. Click Retry." }, 502);
     }
-    return json({ ok: true, to });
+
+    // Mail status for the receipt window and Payment history.
+    const emailedAt = new Date().toISOString();
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SERVICE_ROLE_KEY") ?? "";
+    if (serviceKey) {
+      const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { error: statusError } = await admin
+        .from("financial_payments")
+        .update({ receipt_emailed_at: emailedAt, receipt_emailed_to: to.join(", ") })
+        .eq("id", payment.id);
+      if (statusError) console.error("[email-payment-receipt] status not recorded", { receiptNo });
+    } else {
+      console.error("[email-payment-receipt] status not recorded: no server key", { receiptNo });
+    }
+    return json({ ok: true, to, emailedAt });
   } catch (error) {
     console.error("[email-payment-receipt] error", String(error));
     return json({ error: "Could not send the receipt email." }, 500);
