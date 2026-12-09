@@ -36,10 +36,10 @@ test("screens: Pay balance mode, credit shown, receipt JPG share after saving", 
   assert.match(page, /onClick=\{\(\) => openPay\("balance"\)\}/);
   assert.match(page, /<PaymentReceiptShareDialog\s+key=\{receipt\?\.receiptNo \?\? "none"\}\s+receipt=\{receipt\}/);
   const receipt = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
-  assert.match(receipt, /render\("image\/jpeg"\)/);
+  assert.match(receipt, /toBlob\(canvas, "image\/jpeg"\)/);
   // Copy/Share need the browser's "user just clicked" permission, so the
   // image is prepared when the dialog opens, not after the click.
-  assert.match(receipt, /Promise\.all\(\[render\("image\/jpeg"\), render\("image\/png"\)\]\)/);
+  assert.match(receipt, /Promise\.all\(\[toBlob\(canvas, "image\/jpeg"\), toBlob\(canvas, "image\/png"\)\]\)/);
   assert.match(receipt, /new ClipboardItem\(\{ "image\/png": images\.png \}\)/);
   // html2canvas cannot parse the theme's lab()/oklch() colours.
   assert.match(receipt, /onclone: \(clonedDoc\) => \{/);
