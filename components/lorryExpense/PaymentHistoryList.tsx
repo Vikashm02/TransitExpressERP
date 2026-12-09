@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Paperclip, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -12,6 +12,7 @@ import {
   uploadPaymentBankSlip,
   type PaymentReceipt,
 } from "@/components/services/lorryExpense.service";
+import { getReceiptMailStatus, receiptMailVersion, subscribeReceiptMail } from "@/components/services/receiptMailQueue";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -32,6 +33,8 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
   onShare: (receipt: PaymentReceipt, autoEmail?: boolean) => void;
 }) {
   const [receipts, setReceipts] = useState<PaymentReceipt[] | null>(null);
+  // Live status of receipt mails still being sent in the background.
+  useSyncExternalStore(subscribeReceiptMail, receiptMailVersion, receiptMailVersion);
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState(initialSearch);
   // Bank slip upload for a payment whose slip came later (one file input, reused).
@@ -134,9 +137,14 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
                     {r.creditUsed ? <span className="block text-xs text-muted-foreground">+ credit {money(r.creditUsed)}</span> : null}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
-                    {r.emailedAt
+                    {(() => {
+                      const live = getReceiptMailStatus(r.receiptNo);
+                      if (live?.state === "sent") return <span className="text-emerald-700 dark:text-emerald-400" title={live.to}>Sent ✓ {dmy(live.emailedAt.slice(0, 10))}</span>;
+                      if (live?.state === "sending" || live?.state === "waiting") return <span className="text-muted-foreground" title={live.state === "waiting" ? live.detail : undefined}>Sending...</span>;
+                      return null;
+                    })() ?? (r.emailedAt
                       ? <span className="text-emerald-700 dark:text-emerald-400" title={r.emailedTo}>Sent ✓ {dmy(r.emailedAt.slice(0, 10))}</span>
-                      : <span className="text-amber-700 dark:text-amber-400" title="Opening the receipt (Share) sends it">Not sent</span>}
+                      : <span className="text-amber-700 dark:text-amber-400" title="Opening the receipt (Share) sends it">Not sent</span>)}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex flex-col items-end gap-1.5">

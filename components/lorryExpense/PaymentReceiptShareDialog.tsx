@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardList, Copy, Download, MessageCircle, RotateCw, Share2 } from "lucide-react";
+import { ClipboardList, Copy, Download, MessageCircle, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 import { getCompany, type CompanyRecord } from "@/components/services/company.service";
 import { isNativeAndroid, shareImageNatively } from "@/components/services/nativePdfShare.service";
-import { downloadPaymentBankSlip, emailPaymentReceipt, type PaymentReceipt } from "@/components/services/lorryExpense.service";
+import { downloadPaymentBankSlip, type PaymentReceipt } from "@/components/services/lorryExpense.service";
+import { getReceiptMailStatus, queueReceiptMail, receiptMailVersion, subscribeReceiptMail, watchReceiptMail } from "@/components/services/receiptMailQueue";
 import { bankSlipToImageUrl } from "@/lib/bankSlipImage";
 import { amountInWords } from "@/lib/numberToWords";
 
@@ -217,27 +218,16 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
   const captureRef = useRef<HTMLDivElement>(null);
   // Receipt mail to the accounts address (edge function email-payment-receipt).
   // Sent automatically: right after paying, after a slip is attached, or when
-  // a receipt that was never mailed is opened. No manual Email button; Retry
-  // appears only when sending failed.
+  // a receipt that was never mailed is opened. It runs in the background
+  // (components/services/receiptMailQueue.ts) and keeps trying by itself, so
+  // the window never waits for it and can be closed at any time.
   const shouldAutoEmail = autoEmail || !receipt?.emailedAt;
-  const [email, setEmail] = useState<{ state: "idle" | "sending" | "sent" | "failed"; detail: string }>(() =>
-    !autoEmail && receipt?.emailedAt
-      ? { state: "sent", detail: mailedText(receipt.emailedTo, receipt.emailedAt) }
-      : { state: "idle", detail: "" });
   const autoEmailedRef = useRef(false);
+  useSyncExternalStore(subscribeReceiptMail, receiptMailVersion, receiptMailVersion);
+  const mail = receipt ? getReceiptMailStatus(receipt.receiptNo) : undefined;
+  useEffect(() => (receipt ? watchReceiptMail(receipt.receiptNo) : undefined), [receipt]);
   // Stays on screen after the WhatsApp button (a toast would vanish unseen).
   const [whatsAppHint, setWhatsAppHint] = useState("");
-
-  function sendEmail(jpg: Blob) {
-    if (!receipt) return;
-    setEmail({ state: "sending", detail: "" });
-    emailPaymentReceipt(receipt.receiptNo, jpg)
-      .then((sent) => setEmail({ state: "sent", detail: mailedText(sent.to.join(", "), sent.emailedAt) }))
-      .catch((error: Error) => {
-        console.error(error);
-        setEmail({ state: "failed", detail: error.message || "Could not send the receipt email." });
-      });
-  }
 
   useEffect(() => {
     // Portal target exists only in the browser.
@@ -295,7 +285,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
           // Email it once, automatically (see shouldAutoEmail).
           if (shouldAutoEmail && !autoEmailedRef.current) {
             autoEmailedRef.current = true;
-            sendEmail(jpg);
+            queueReceiptMail(receipt.receiptNo, jpg, autoEmail);
           }
         })
         .catch((error) => {
@@ -305,7 +295,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
     }, 50);
     return () => { cancelled = true; window.clearTimeout(timer); };
     // The window is remounted per receipt (keyed by receipt no.), so autoEmail
-    // is fixed for its life; sendEmail must not re-trigger drawing.
+    // is fixed for its life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt, mounted, companyLoaded, slip.status]);
 
@@ -402,28 +392,19 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
   }
 
   const ready = images !== null;
-  // The mail is made from this window's picture, so keep it open until sent.
-  const mailPending = shouldAutoEmail && !prepareError && (email.state === "idle" || email.state === "sending");
-  function requestClose(open: boolean) {
-    if (!open && mailPending) {
-      toast.info("Sending the receipt mail. The window can be closed in a moment.");
-      return;
-    }
-    onOpenChange(open);
-  }
   // Phones (and the Android app) use Share; computers get the WhatsApp button.
   const isComputer = mounted && !isNativeAndroid() && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   return (
     <FormDialog
       open={receipt !== null}
-      onOpenChange={requestClose}
+      onOpenChange={onOpenChange}
       title={receipt ? `Payment receipt · ${receipt.receiptNo}` : "Payment receipt"}
       description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list and the details below go with it. On a computer, click WhatsApp: the picture is copied and WhatsApp opens with the details typed; pick the chat and paste the picture."
       size="xl"
       footer={
         <>
-          <Button variant="outline" disabled={mailPending} onClick={() => requestClose(false)}>{mailPending ? "Sending mail..." : "Close"}</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleDownload}><Download className="mr-2 h-4 w-4" />Download</Button>
           <Button variant="outline" disabled={!receipt} onClick={handleCopyDetails}><ClipboardList className="mr-2 h-4 w-4" />Copy details</Button>
           <Button variant="outline" disabled={!ready || busy !== null} onClick={handleCopy}><Copy className="mr-2 h-4 w-4" />{busy === "copy" ? "Copying..." : "Copy image"}</Button>
@@ -447,18 +428,17 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
       {whatsAppHint ? (
         <p className="mt-3 rounded-lg border border-emerald-300/60 bg-emerald-50/60 px-3 py-2 text-sm dark:bg-emerald-500/10">{whatsAppHint}</p>
       ) : null}
-      <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${email.state === "failed" ? "border-destructive/40 text-destructive" : email.state === "sent" ? "border-emerald-300/60 bg-emerald-50/60 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" : "text-muted-foreground"}`}>
+      <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${mail?.state === "failed" ? "border-destructive/40 text-destructive" : mail?.state === "sent" || (!mail && !shouldAutoEmail) ? "border-emerald-300/60 bg-emerald-50/60 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" : "text-muted-foreground"}`}>
         <span className="font-medium">Mail status:</span>
         <span>
-          {email.state === "sent" ? `Sent ✓ ${email.detail}`
-            : email.state === "failed" ? `Not sent: ${email.detail}`
-            : email.state === "sending" ? "Sending..."
+          {mail?.state === "sent" ? `Sent ✓ ${mailedText(mail.to, mail.emailedAt)}`
+            : mail?.state === "failed" ? `Not sent: ${mail.detail} It will be tried again when this receipt is opened next time.`
+            : mail?.state === "sending" ? (mail.attempt > 1 ? `Sending in the background (try ${mail.attempt})... You can close this window.` : "Sending in the background... You can close this window.")
+            : mail?.state === "waiting" ? `Not sent yet (${mail.detail.replace(/\.$/, "")}). Trying again by itself in the background; you can close this window.`
+            : !shouldAutoEmail && receipt ? `Sent ✓ ${mailedText(receipt.emailedTo, receipt.emailedAt)}`
             : prepareError ? "Not sent: the receipt picture could not be made."
-            : "Will be sent as soon as the picture is ready..."}
+            : "Will be sent in the background as soon as the picture is ready..."}
         </span>
-        {email.state === "failed" && images ? (
-          <Button size="sm" variant="outline" onClick={() => sendEmail(images.jpg)}><RotateCw className="mr-1.5 h-3.5 w-3.5" />Retry</Button>
-        ) : null}
       </div>
       {receipt ? (
         <div className="mt-3 space-y-1">
