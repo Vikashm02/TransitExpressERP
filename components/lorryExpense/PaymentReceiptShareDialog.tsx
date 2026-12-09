@@ -31,11 +31,13 @@ function displayDate(value: string): string {
 /**
  * Text sent with the receipt (the WhatsApp caption), so the chat can be
  * searched later by receipt no., beneficiary, LR number or vehicle number.
- * One line per LR.
+ * All LR numbers come first, on the first line: WhatsApp folds long captions
+ * ("Read more") and the first line is what always shows. Then one line per LR.
  */
 export function receiptCaption(receipt: PaymentReceipt): string {
+  const lrNumbers = Array.from(new Set(receipt.lines.map((l) => l.lrNumber).filter(Boolean)));
   const head = `${receipt.receiptNo} | ${receipt.kind === "balance" ? "Balance" : "Advance"} paid ${money(receipt.amountPaid)} | ${displayDate(receipt.paymentDate)}`;
-  const lines = [head, `Beneficiary: ${receipt.beneficiary || "-"}`];
+  const lines = [lrNumbers.length ? `LR: ${lrNumbers.join(", ")}` : "", head, `Beneficiary: ${receipt.beneficiary || "-"}`].filter(Boolean);
   if (receipt.creditUsed) lines.push(`Credit adjusted: ${money(receipt.creditUsed)} (total ${money(receipt.total)})`);
   for (const l of receipt.lines) {
     lines.push(`${l.lrNumber} | ${l.vehicleNumber || "-"} | ${l.kind} | ${money(l.amount)}`);
@@ -247,15 +249,21 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
       .finally(() => setCompanyLoaded(true));
   }, []);
 
-  async function render(type: "image/jpeg" | "image/png"): Promise<Blob> {
-    if (!captureRef.current) throw new Error("Receipt is not ready yet.");
-    await Promise.all(Array.from(captureRef.current.querySelectorAll("img")).map((img) =>
+  /** Draws the receipt once; the JPG and the PNG are both made from this. */
+  async function drawReceipt(): Promise<HTMLCanvasElement> {
+    const target = captureRef.current;
+    if (!target) throw new Error("Receipt is not ready yet.");
+    await Promise.all(Array.from(target.querySelectorAll("img")).map((img) =>
       img.complete ? null : new Promise((resolve) => { img.onload = img.onerror = resolve; })));
     const html2canvas = (await import("html2canvas")).default;
-    const canvas = await html2canvas(captureRef.current, {
+    return html2canvas(target, {
       scale: 2,
       backgroundColor: "#ffffff",
       useCORS: true,
+      // Speed: html2canvas copies the WHOLE page (the full Financials list
+      // behind this window) before drawing. Copy only the page head (styles)
+      // and the receipt itself; everything else is skipped.
+      ignoreElements: (el) => !(el.contains(target) || target.contains(el) || el.closest("head")),
       // Same fix as components/billing/ShareBillDialog.tsx: the receipt
       // inherits text and border colours from the app theme, which the
       // browser reports as lab()/oklch(); html2canvas cannot parse those
@@ -267,6 +275,9 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
         }
       },
     });
+  }
+
+  function toBlob(canvas: HTMLCanvasElement, type: "image/jpeg" | "image/png"): Promise<Blob> {
     return new Promise((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not create the image."))), type, 0.95));
   }
@@ -276,7 +287,8 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
     let cancelled = false;
     // Let the off-screen receipt paint (with the company logo) first.
     const timer = window.setTimeout(() => {
-      Promise.all([render("image/jpeg"), render("image/png")])
+      drawReceipt()
+        .then((canvas) => Promise.all([toBlob(canvas, "image/jpeg"), toBlob(canvas, "image/png")]))
         .then(([jpg, png]) => {
           if (cancelled) return;
           setImages({ jpg, png });
@@ -290,7 +302,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
           console.error("Receipt image could not be prepared", error);
           if (!cancelled) setPrepareError(true);
         });
-    }, 150);
+    }, 50);
     return () => { cancelled = true; window.clearTimeout(timer); };
     // The window is remounted per receipt (keyed by receipt no.), so autoEmail
     // is fixed for its life; sendEmail must not re-trigger drawing.
