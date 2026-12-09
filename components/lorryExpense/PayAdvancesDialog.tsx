@@ -294,7 +294,31 @@ function LineTable({ lines, ticked, onToggle, onTickAll }: {
   lines: PendingLine[]; ticked: Set<string>; onToggle: (id: string) => void; onTickAll: (on: boolean) => void;
 }) {
   return (
-    <div className="max-h-[40vh] overflow-auto rounded-lg border">
+    <>
+    {/* Phones: one card per line, no sideways scrolling. */}
+    <div className="max-h-[45vh] space-y-2 overflow-y-auto sm:hidden">
+      <label className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+        <input type="checkbox" className="h-4 w-4 accent-primary"
+          checked={lines.every((l) => ticked.has(l.id))} onChange={(e) => onTickAll(e.target.checked)} />
+        Tick all
+      </label>
+      {lines.map((l) => (
+        <label key={l.id} className="flex items-start gap-3 rounded-lg border px-3 py-2">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={ticked.has(l.id)} onChange={() => onToggle(l.id)} aria-label={`Tick ${l.lrNumber}`} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-medium">{l.lrNumber}</span>
+              <span className="tabular-nums font-medium">{money(l.amount)}</span>
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {[l.lrDate, l.vehicleNumber, l.label].filter(Boolean).join(" · ")}
+              {l.enteredOn ? <> · <span className="whitespace-nowrap">entered {l.enteredOn}</span></> : null}
+            </span>
+          </span>
+        </label>
+      ))}
+    </div>
+    <div className="hidden max-h-[40vh] overflow-auto rounded-lg border sm:block">
       <table className="w-full min-w-[620px]">
         <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
           <tr>
@@ -327,6 +351,7 @@ function LineTable({ lines, ticked, onToggle, onTickAll }: {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -347,7 +372,40 @@ function AllPendingOverview({ groups, onChoose, noun }: {
         <p className="text-xs text-muted-foreground">All pending {noun}s ({count})</p>
         <p className="text-xl font-semibold">{money(grandTotal)}</p>
       </div>
-      <div className="max-h-[45vh] overflow-auto rounded-lg border">
+      {/* Phones: one card per beneficiary, no sideways scrolling. */}
+      <div className="max-h-[50vh] space-y-2 overflow-y-auto sm:hidden">
+        {ordered.map(([groupKey, g]) => (
+          <div key={groupKey} className="rounded-lg border">
+            <div className="flex items-start justify-between gap-2 border-b bg-muted/30 px-3 py-2">
+              <div className="min-w-0">
+                <p className="font-medium break-words">{g.label}</p>
+                <p className="text-xs text-muted-foreground">
+                  {g.lines.length} pending · {money(g.lines.reduce((s, x) => s + x.amount, 0))}
+                  {g.credit ? ` · credit ${money(g.credit)}` : ""}
+                </p>
+              </div>
+              <Button size="sm" variant="outline" className="shrink-0" onClick={() => onChoose(groupKey)} aria-label={`Pay ${g.label}`}>
+                Pay
+              </Button>
+            </div>
+            <ul className="divide-y">
+              {g.lines.map((l) => (
+                <li key={l.id} className="px-3 py-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-medium">{l.lrNumber}</span>
+                    <span className="tabular-nums">{money(l.amount)}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {[l.lrDate, l.vehicleNumber, l.label].filter(Boolean).join(" · ")}
+                    {l.enteredOn ? <> · <span className="whitespace-nowrap">entered {l.enteredOn}</span></> : null}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="hidden max-h-[45vh] overflow-auto rounded-lg border sm:block">
         <table className="w-full min-w-[680px]">
           <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>

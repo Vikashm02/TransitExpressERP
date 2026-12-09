@@ -32,13 +32,11 @@ function displayDate(value: string): string {
 /**
  * Text sent with the receipt (the WhatsApp caption), so the chat can be
  * searched later by receipt no., beneficiary, LR number or vehicle number.
- * All LR numbers come first, on the first line: WhatsApp folds long captions
- * ("Read more") and the first line is what always shows. Then one line per LR.
+ * One line per LR.
  */
 export function receiptCaption(receipt: PaymentReceipt): string {
-  const lrNumbers = Array.from(new Set(receipt.lines.map((l) => l.lrNumber).filter(Boolean)));
   const head = `${receipt.receiptNo} | ${receipt.kind === "balance" ? "Balance" : "Advance"} paid ${money(receipt.amountPaid)} | ${displayDate(receipt.paymentDate)}`;
-  const lines = [lrNumbers.length ? `LR: ${lrNumbers.join(", ")}` : "", head, `Beneficiary: ${receipt.beneficiary || "-"}`].filter(Boolean);
+  const lines = [head, `Beneficiary: ${receipt.beneficiary || "-"}`];
   if (receipt.creditUsed) lines.push(`Credit adjusted: ${money(receipt.creditUsed)} (total ${money(receipt.total)})`);
   for (const l of receipt.lines) {
     lines.push(`${l.lrNumber} | ${l.vehicleNumber || "-"} | ${l.kind} | ${money(l.amount)}`);
@@ -400,7 +398,7 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
       open={receipt !== null}
       onOpenChange={onOpenChange}
       title={receipt ? `Payment receipt · ${receipt.receiptNo}` : "Payment receipt"}
-      description="Share the payment receipt (JPG). On a phone, WhatsApp is in the Share list and the details below go with it. On a computer, click WhatsApp: the picture is copied and WhatsApp opens with the details typed; pick the chat and paste the picture."
+      description={isComputer ? "Click WhatsApp: the picture is copied and WhatsApp opens with the details typed. Pick the chat and paste the picture (Cmd+V / Ctrl+V)." : "Tap Share and pick WhatsApp. The details below go with the picture."}
       size="xl"
       footer={
         <>
@@ -416,11 +414,9 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
       }
     >
       {receipt ? (
-        <div className="overflow-auto rounded-lg border bg-white p-3">
-          <div style={{ transform: "scale(0.85)", transformOrigin: "top left", width: 720 * 0.85 }}>
-            <ReceiptCard receipt={receipt} company={company} slipUrl={slip.url || undefined} />
-          </div>
-        </div>
+        <FitToWidth width={720} maxScale={0.85}>
+          <ReceiptCard receipt={receipt} company={company} slipUrl={slip.url || undefined} />
+        </FitToWidth>
       ) : null}
       {slip.status === "failed" ? (
         <p className="mt-3 text-sm text-destructive">The bank slip could not be loaded, so the receipt picture is without it. Close and open the receipt again.</p>
@@ -455,6 +451,39 @@ export default function PaymentReceiptShareDialog({ receipt, onOpenChange, autoE
           )
         : null}
     </FormDialog>
+  );
+}
+
+/**
+ * Shows a fixed-width design shrunk to the space available, so the receipt
+ * preview fits a phone screen without sideways scrolling.
+ */
+function FitToWidth({ width, maxScale, children }: { width: number; maxScale: number; children: React.ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ scale: maxScale, height: 0 });
+  useEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    const measure = () => {
+      const scale = Math.min(maxScale, outer.clientWidth / width);
+      setFit({ scale, height: inner.offsetHeight * scale });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(outer);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [width, maxScale]);
+  return (
+    <div className="rounded-lg border bg-white p-2 sm:p-3">
+      <div ref={outerRef} className="overflow-hidden" style={{ height: fit.height || undefined }}>
+        <div ref={innerRef} style={{ width, transform: `scale(${fit.scale})`, transformOrigin: "top left" }}>
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -93,6 +93,28 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
   if (!receipts) return <p className="text-sm text-muted-foreground">Loading payment history...</p>;
 
   const noun = kind === "balance" ? "balance" : "advance";
+  const mailStatus = (r: PaymentReceipt) => {
+    // Live status of a mail still going out in the background wins.
+    const live = getReceiptMailStatus(r.receiptNo);
+    if (live?.state === "sent") return <span className="text-emerald-700 dark:text-emerald-400" title={live.to}>Sent ✓ {dmy(live.emailedAt.slice(0, 10))}</span>;
+    if (live?.state === "sending" || live?.state === "waiting") return <span className="text-muted-foreground" title={live.state === "waiting" ? live.detail : undefined}>Sending...</span>;
+    return r.emailedAt
+      ? <span className="text-emerald-700 dark:text-emerald-400" title={r.emailedTo}>Sent ✓ {dmy(r.emailedAt.slice(0, 10))}</span>
+      : <span className="text-amber-700 dark:text-amber-400" title="Opening the receipt (Share) sends it">Not sent</span>;
+  };
+  const actions = (r: PaymentReceipt) => (
+    <>
+      <Button size="sm" variant="outline" onClick={() => onShare(r)} aria-label={`Share ${r.receiptNo}`}>
+        <Share2 className="mr-1.5 h-3.5 w-3.5" />Share
+      </Button>
+      <Button size="sm" variant="ghost" disabled={uploading !== null} onClick={() => pickSlip(r.receiptNo)}
+        aria-label={`${r.bankSlipPath ? "Replace" : "Upload"} bank slip for ${r.receiptNo}`}>
+        <Paperclip className="mr-1.5 h-3.5 w-3.5" />
+        {uploading === r.receiptNo ? "Uploading..." : r.bankSlipPath ? "Replace slip" : "Upload slip"}
+      </Button>
+      {r.bankSlipPath ? <span className="text-xs text-emerald-700 dark:text-emerald-400">Bank slip attached</span> : null}
+    </>
+  );
   return (
     <div className="space-y-3 text-sm">
       <input ref={fileRef} type="file" accept={BANK_SLIP_ACCEPT} className="hidden" aria-hidden="true" tabIndex={-1}
@@ -110,7 +132,28 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
             : "No payment matches this search."}
         </p>
       ) : (
-        <div className="max-h-[50vh] overflow-auto rounded-lg border">
+        <>
+        {/* Phones: one card per receipt, no sideways scrolling. */}
+        <ul className="max-h-[55vh] space-y-2 overflow-y-auto sm:hidden">
+          {shown.map((r) => (
+            <li key={r.receiptNo} className="rounded-lg border px-3 py-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{r.receiptNo}</span>
+                <span className="tabular-nums font-semibold">{money(r.amountPaid)}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {dmy(r.paymentDate)} · {r.beneficiary || "—"}
+                {r.creditUsed ? ` · + credit ${money(r.creditUsed)}` : ""}
+              </p>
+              <p className="mt-1 text-xs break-words">
+                {r.lines.map((l) => `${l.lrNumber}${r.kind === "advance" ? ` (${l.kind.replace("Driver Advance ", "Adv ")})` : ""}`).join(", ")}
+              </p>
+              <div className="mt-1 text-xs">Mail: {mailStatus(r)}</div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">{actions(r)}</div>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden max-h-[50vh] overflow-auto rounded-lg border sm:block">
           <table className="w-full min-w-[720px]">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -137,33 +180,17 @@ export default function PaymentHistoryList({ kind, initialSearch = "", onShare }
                     {r.creditUsed ? <span className="block text-xs text-muted-foreground">+ credit {money(r.creditUsed)}</span> : null}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
-                    {(() => {
-                      const live = getReceiptMailStatus(r.receiptNo);
-                      if (live?.state === "sent") return <span className="text-emerald-700 dark:text-emerald-400" title={live.to}>Sent ✓ {dmy(live.emailedAt.slice(0, 10))}</span>;
-                      if (live?.state === "sending" || live?.state === "waiting") return <span className="text-muted-foreground" title={live.state === "waiting" ? live.detail : undefined}>Sending...</span>;
-                      return null;
-                    })() ?? (r.emailedAt
-                      ? <span className="text-emerald-700 dark:text-emerald-400" title={r.emailedTo}>Sent ✓ {dmy(r.emailedAt.slice(0, 10))}</span>
-                      : <span className="text-amber-700 dark:text-amber-400" title="Opening the receipt (Share) sends it">Not sent</span>)}
+                    {mailStatus(r)}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <div className="flex flex-col items-end gap-1.5">
-                      <Button size="sm" variant="outline" onClick={() => onShare(r)} aria-label={`Share ${r.receiptNo}`}>
-                        <Share2 className="mr-1.5 h-3.5 w-3.5" />Share
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={uploading !== null} onClick={() => pickSlip(r.receiptNo)}
-                        aria-label={`${r.bankSlipPath ? "Replace" : "Upload"} bank slip for ${r.receiptNo}`}>
-                        <Paperclip className="mr-1.5 h-3.5 w-3.5" />
-                        {uploading === r.receiptNo ? "Uploading..." : r.bankSlipPath ? "Replace slip" : "Upload slip"}
-                      </Button>
-                      {r.bankSlipPath ? <span className="text-xs text-emerald-700 dark:text-emerald-400">Bank slip attached</span> : null}
-                    </div>
+                    <div className="flex flex-col items-end gap-1.5">{actions(r)}</div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );
