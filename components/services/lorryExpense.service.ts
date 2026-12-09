@@ -412,24 +412,53 @@ export async function getPodUnloadingWeight(lrNumber: string): Promise<number> {
  * details from the saved payment; only the picture is sent from here.
  * Returns where and when it went (the server also records this on the payment).
  */
+export const RECEIPT_EMAIL_TIMEOUT_MS = 45_000;
+
+/** A receipt mail that failed; retryable = worth trying again later. */
+export class ReceiptEmailError extends Error {
+  constructor(message: string, readonly retryable: boolean) {
+    super(message);
+    this.name = "ReceiptEmailError";
+  }
+}
+
 export async function emailPaymentReceipt(receiptNo: string, jpg: Blob): Promise<{ to: string[]; emailedAt: string }> {
   const bytes = new Uint8Array(await jpg.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   const { data, error } = await supabase.functions.invoke("email-payment-receipt", {
     body: { receiptNo, imageBase64: btoa(binary) },
+    // One try never hangs for ever; the background sender tries again.
+    timeout: RECEIPT_EMAIL_TIMEOUT_MS,
   });
   if (error) {
-    // Non-2xx: show the function's own message when it sent one.
+    // No answer at all: internet down, or the 45 s limit was reached.
+    if ((error as { name?: string }).name === "FunctionsFetchError") {
+      throw new ReceiptEmailError("Could not reach the mail server (slow or no internet).", true);
+    }
+    // Non-2xx: show the function's own message when it sent one. A bad
+    // receipt no. / picture or no permission will not get better by retrying.
     const context = (error as { context?: Response }).context;
+    const status = Number(context?.status ?? 0);
     const message = await context?.json?.().then((b: { error?: string }) => b?.error).catch(() => undefined);
-    throw new Error(message || "Could not send the receipt email.");
+    throw new ReceiptEmailError(message || "Could not send the receipt email.", !(status === 400 || status === 403 || status === 404));
   }
   const result = (data ?? {}) as { to?: unknown; emailedAt?: unknown };
   return {
     to: Array.isArray(result.to) ? result.to.map(String) : [],
     emailedAt: String(result.emailedAt ?? new Date().toISOString()),
   };
+}
+
+/** When the receipt was last mailed ("" = never), read from the database. */
+export async function getReceiptEmailedAt(receiptNo: string): Promise<{ emailedAt: string; emailedTo: string }> {
+  const { data, error } = await supabase
+    .from("financial_payments")
+    .select("receipt_emailed_at, receipt_emailed_to")
+    .eq("receipt_no", receiptNo)
+    .maybeSingle();
+  if (error) throw error;
+  return { emailedAt: String(data?.receipt_emailed_at ?? ""), emailedTo: String(data?.receipt_emailed_to ?? "") };
 }
 
 /* ==========================================================

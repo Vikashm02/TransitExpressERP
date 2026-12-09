@@ -22,14 +22,11 @@ test("edge function: signed-in user, payment read with the user's token, details
   assert.match(read("supabase/config.toml"), /\[functions\.email-payment-receipt\]\nverify_jwt = false/);
 });
 
-test("receipt window: mails automatically (after paying, after a slip, or never mailed); no Email button; Retry only on failure", () => {
+test("receipt window: mails automatically (after paying, after a slip, or never mailed); no Email button", () => {
   const dlg = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
   assert.match(dlg, /const shouldAutoEmail = autoEmail \|\| !receipt\?\.emailedAt;/);
-  assert.match(dlg, /if \(shouldAutoEmail && !autoEmailedRef\.current\) \{\s*autoEmailedRef\.current = true;\s*sendEmail\(jpg\);/);
+  assert.match(dlg, /if \(shouldAutoEmail && !autoEmailedRef\.current\) \{\s*autoEmailedRef\.current = true;\s*queueReceiptMail\(/);
   assert.doesNotMatch(dlg, /"Email again"|>Email</);
-  assert.match(dlg, /\{email\.state === "failed" && images \? \(\s*<Button[^>]*onClick=\{\(\) => sendEmail\(images\.jpg\)\}/);
-  // Cannot be closed while the mail is still pending.
-  assert.match(dlg, /if \(!open && mailPending\) \{/);
   const page = read("components/lorryExpense/LorryExpenseListPage.tsx");
   assert.match(page, /setReceiptAutoEmail\(true\);\s*setReceipt\(saved\);/);
   assert.match(page, /onShareReceipt=\{\(r, autoEmail\) => \{ setReceiptAutoEmail\(Boolean\(autoEmail\)\); setReceipt\(r\); \}\}/);
@@ -45,3 +42,20 @@ test("migration 134 adds only the two mail status columns", () => {
   assert.doesNotMatch(sql.split("begin;")[1], /\b(update|delete|insert|drop|grant)\b/i);
 });
 
+
+test("receipt mail runs in the background with automatic retries; window never waits", () => {
+  const dlg = read("components/lorryExpense/PaymentReceiptShareDialog.tsx");
+  const queue = read("components/services/receiptMailQueue.ts");
+  const svc = read("components/services/lorryExpense.service.ts");
+  assert.match(dlg, /queueReceiptMail\(receipt\.receiptNo, jpg, autoEmail\);/);
+  assert.match(dlg, /<Button variant="outline" onClick=\{\(\) => onOpenChange\(false\)\}>Close<\/Button>/);
+  assert.doesNotMatch(dlg, /mailPending|Skip<\/Button>|Retry<\/Button>|emailPaymentReceipt/);
+  assert.match(queue, /const RETRY_DELAYS_MS = \[5_000, 15_000, 30_000, 60_000\];/);
+  assert.match(queue, /const MAX_ATTEMPTS = 18;/);
+  // No double mail: one send at a time, and the database is checked before each new try.
+  assert.match(queue, /if \(current && \(current\.state === "sending" \|\| current\.state === "waiting"\)\) return;/);
+  assert.match(queue, /const saved = await getReceiptEmailedAt\(receiptNo\);/);
+  assert.match(queue, /if \(error instanceof ReceiptEmailError && !error\.retryable\) break;/);
+  assert.match(svc, /timeout: RECEIPT_EMAIL_TIMEOUT_MS,/);
+  assert.match(svc, /\.select\("receipt_emailed_at, receipt_emailed_to"\)/);
+});
