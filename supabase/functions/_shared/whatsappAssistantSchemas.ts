@@ -146,8 +146,9 @@ export type StageAV2SemanticIntent = {
   operation: SemanticOp | null;
   language: "en" | "hi" | "hinglish";
   lrNumber: string | null; lrNumberEvidence: string | null;
-  lrDate: SemanticDate | null; lrDateEvidence: string | null;
-  createdDate: SemanticDate | null; createdDateEvidence: string | null;
+  lrDate: (SemanticDate & { evidence: string }) | null; lrDateEvidence: string | null;
+  createdDate: (SemanticDate & { evidence: string }) | null; createdDateEvidence: string | null;
+  billingParty: string | null; billingPartyEvidence: string | null; billingPartyRoleEvidence: string | null;
   partySearch: string | null; partySearchEvidence: string | null;
   consignor: string | null; consignorEvidence: string | null;
   consignee: string | null; consigneeEvidence: string | null;
@@ -191,6 +192,9 @@ const stageAV2Properties = {
   language: { type: "string", enum: ["en", "hi", "hinglish"] },
   lrNumber: { type: ["string", "null"], minLength: 3, maxLength: 80, pattern: "^LR\\d+$" }, lrNumberEvidence: stageAV2Evidence,
   lrDate: stageAV2Date, lrDateEvidence: stageAV2Evidence, createdDate: stageAV2Date, createdDateEvidence: stageAV2Evidence,
+  billingParty: { type: ["string", "null"], maxLength: 200, description: "Only with an explicit Billing Party role phrase: the party name exactly as written next to that phrase; otherwise null." },
+  billingPartyEvidence: { ...stageAV2Evidence, description: "Identical verbatim copy of billingParty from the user message; null when billingParty is null." },
+  billingPartyRoleEvidence: { ...stageAV2Evidence, description: "Required whenever billingParty is set: the Billing Party role phrase copied character-for-character from the user message with its original letter case and script (e.g. Billing Party, bill to, बिलिंग पार्टी). Null when billingParty is null." },
   partySearch: { type: ["string", "null"], maxLength: 200 }, partySearchEvidence: stageAV2Evidence, consignor: { type: ["string", "null"], maxLength: 200 }, consignorEvidence: stageAV2Evidence, consignee: { type: ["string", "null"], maxLength: 200 }, consigneeEvidence: stageAV2Evidence,
   vehicleNumber: { type: ["string", "null"], maxLength: 80 }, vehicleNumberEvidence: stageAV2Evidence, material: { type: ["string", "null"], maxLength: 200 }, materialEvidence: stageAV2Evidence,
   bookingBranch: { type: ["string", "null"], maxLength: 200 }, bookingBranchEvidence: stageAV2Evidence, fromStation: { type: ["string", "null"], maxLength: 200 }, fromStationEvidence: stageAV2Evidence, toStation: { type: ["string", "null"], maxLength: 200 }, toStationEvidence: stageAV2Evidence, transporter: { type: ["string", "null"], maxLength: 200 }, transporterEvidence: stageAV2Evidence,
@@ -204,6 +208,50 @@ const stageAV2Properties = {
 export const stageAV2SemanticIntentSchema = {
   type: "function", name: "interpret_whatsapp_stage_a_v2", description: "Propose one source-grounded LR/POD operation; never return executable RPC arguments.", strict: true,
   parameters: { type: "object", additionalProperties: false, required: Object.keys(stageAV2Properties), properties: stageAV2Properties },
+} as const;
+// Stage-A v3: smaller proposal contract. The server derives the reporting
+// period and its basis from the source text and finds the Billing role phrase
+// itself, so the model returns no dates, no date evidence, no role evidence and
+// no copies of entity text. Entity values must be verbatim source text; enum
+// filters keep their evidence because their value is not the source text.
+// There is no partySearch: a party without explicit role wording is clarified.
+export type StageAV3SemanticIntent = {
+  version: "stage_a_v3";
+  outcome: "execute" | "clarify" | "unsupported";
+  operation: SemanticOp | null; operationEvidence: string | null;
+  language: "en" | "hi" | "hinglish";
+  lrNumber: string | null;
+  billingParty: string | null; consignor: string | null; consignee: string | null;
+  vehicleNumber: string | null; material: string | null; bookingBranch: string | null;
+  fromStation: string | null; toStation: string | null; transporter: string | null;
+  status: "Open" | "In Transit" | "Delivered" | "Billed" | "Cancelled" | null; statusEvidence: string | null;
+  entryStatus: "draft" | "final" | null; entryStatusEvidence: string | null;
+  podState: "present" | "pending" | null; podStateEvidence: string | null;
+  minPendingDays: number | null; minPendingDaysEvidence: string | null;
+  clarificationReason: StageAV2SemanticIntent["clarificationReason"];
+};
+const v3Entity = (maxLength: number, description: string) => ({ type: ["string", "null"], minLength: 1, maxLength, description });
+const stageAV3Properties = {
+  version: { type: "string", enum: ["stage_a_v3"] }, outcome: { type: "string", enum: ["execute", "clarify", "unsupported"] },
+  operation: { type: ["string", "null"], enum: [null, "lr_detail", "lr_count", "lr_list", "pod_detail", "pending_pod_count", "pending_pod_list"] },
+  operationEvidence: { ...stageAV2Evidence, description: "The exact words of the message that ask for the operation (e.g. How many LRs, Show LRs, kitne, कितने)." },
+  language: { type: "string", enum: ["en", "hi", "hinglish"] },
+  lrNumber: { type: ["string", "null"], minLength: 3, maxLength: 80, pattern: "^LR\\d+$" },
+  billingParty: v3Entity(200, "Only with an explicit Billing Party / Bill To / बिलिंग पार्टी phrase: the complete party name exactly as written next to it."),
+  consignor: v3Entity(200, "Only when the message states the party SENT the LRs (consignor X, sent by X, X se, X ne ... bheje, X ने ... भेजे): the complete name exactly as written."),
+  consignee: v3Entity(200, "Only when the message states the party RECEIVED the LRs (consignee X, received by X, X ko/को ... mile/मिले, X ne ... receive kiye): the complete name exactly as written."),
+  vehicleNumber: v3Entity(80, "Exact vehicle number as written."), material: v3Entity(200, "Exact material as written."),
+  bookingBranch: v3Entity(200, "Exact booking branch as written."), fromStation: v3Entity(200, "Exact origin station as written."),
+  toStation: v3Entity(200, "Exact destination station as written."), transporter: v3Entity(200, "Exact transporter as written."),
+  status: { type: ["string", "null"], enum: [null, "Open", "In Transit", "Delivered", "Billed", "Cancelled"] }, statusEvidence: stageAV2Evidence,
+  entryStatus: { type: ["string", "null"], enum: [null, "draft", "final"] }, entryStatusEvidence: stageAV2Evidence,
+  podState: { type: ["string", "null"], enum: [null, "present", "pending"] }, podStateEvidence: stageAV2Evidence,
+  minPendingDays: { type: ["integer", "null"], minimum: 0, maximum: 36500 }, minPendingDaysEvidence: stageAV2Evidence,
+  clarificationReason: { type: ["string", "null"], enum: [null, "insufficient_grounding", "ambiguous_date", "multiple_requests", "unsupported_operation", "unsupported_filter", "ambiguous_entity", "missing_lr_number"] },
+} as const;
+export const stageAV3SemanticIntentSchema = {
+  type: "function", name: "interpret_whatsapp_stage_a_v3", description: "Propose one LR/POD operation and the verbatim entities it names; the server derives dates and verifies everything.", strict: true,
+  parameters: { type: "object", additionalProperties: false, required: Object.keys(stageAV3Properties), properties: stageAV3Properties },
 } as const;
 const text = (maxLength: number) => ({ type: ["string", "null"], minLength: 1, maxLength });
 const date = { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
@@ -234,7 +282,7 @@ export const toolDefinitions = [
 // Separate internal contract. The legacy definitions above remain the external
 // wire contract and cannot gain internal-only filters or draft access.
 export const operationalProperties = {
-  ...common, lrNumber: text(80), partySearch: text(200), material: text(200),
+  ...common, lrNumber: text(80), partySearch: text(200), billingParty: text(200), material: text(200),
   bookingBranch: text(200), fromStation: text(200), toStation: text(200),
   entitySearch: text(200), originSearch: text(200), destinationSearch: text(200),
   originCity: text(200), destinationCity: text(200), transporter: text(200),
@@ -246,10 +294,17 @@ export const operationalProperties = {
 export const internalToolDefinitions = toolDefinitions.map(d => define(d.name,
   "Internal operational LR/POD query. Null entryStatus means final. Only source-validated filters; unresolved entities require unique authorized server resolution.", operationalProperties));
 export function validateOperationalArguments(name: string, value: unknown): ObjectValue {
-  const args = validateArguments(name, value, true);
-  for (const key of ["consignor", "consignee", "partySearch", "material", "bookingBranch", "fromStation", "toStation", "entitySearch", "originSearch", "destinationSearch", "originCity", "destinationCity", "transporter", "vehicleNumber"]) {
+  // billingParty is optional: existing dense contracts that omit the key stay
+  // valid and validate exactly as before. Only a supplied non-null value is
+  // retained, and only for internal search_lrs counts/lists.
+  const source = value !== null && typeof value === "object" && !Array.isArray(value) && !Object.hasOwn(value, "billingParty")
+    ? { ...(value as ObjectValue), billingParty: null }
+    : value;
+  const args = validateArguments(name, source, true);
+  for (const key of ["consignor", "consignee", "partySearch", "billingParty", "material", "bookingBranch", "fromStation", "toStation", "entitySearch", "originSearch", "destinationSearch", "originCity", "destinationCity", "transporter", "vehicleNumber"]) {
     if (typeof args[key] === "string" && /[%_\\\p{Cc}\p{Cf}]/u.test(String(args[key]))) throw new Error("invalid_filter");
   }
+  if (args.billingParty != null && name !== "search_lrs") throw new Error("invalid_billing_party_operation");
   if (args.lrDateFrom && args.createdAtFrom) throw new Error("ambiguous_date_basis");
   if (name.includes("detail") && (!args.lrNumber || args.countOnly || args.offset !== 0)) throw new Error("invalid_detail");
   if (name === "search_pending_pods" && args.podState !== "pending") throw new Error("invalid_pod_state");
@@ -379,8 +434,11 @@ export function sanitizeResult(name: ToolName, value: unknown, args: ObjectValue
 }
 
 
-const RESOLUTION_ROLES = new Set(["consignor", "consignee", "partySearch", "material", "bookingBranch", "fromStation", "toStation", "vehicleNumber", "transporter"]);
-const RESOLUTION_FIELDS = new Set(["consignor", "consignee", "partySearch", "material", "bookingBranch", "fromStation", "toStation", "entitySearch", "originSearch", "destinationSearch", "originCity", "destinationCity", "transporter", "vehicleNumber"]);
+const PARTY_CHOICE_FIELDS = new Set(["consignor", "consignee", "partySearch"]);
+// r8: a branch/station reference may be offered together with a same-named company (meaning choice).
+const MEANING_CHOICE_FIELDS = new Set(["bookingBranch", "fromStation", "toStation"]);
+const RESOLUTION_ROLES = new Set(["billingParty", "consignor", "consignee", "partySearch", "material", "bookingBranch", "fromStation", "toStation", "vehicleNumber", "transporter"]);
+const RESOLUTION_FIELDS = new Set(["billingParty", "consignor", "consignee", "partySearch", "material", "bookingBranch", "fromStation", "toStation", "entitySearch", "originSearch", "destinationSearch", "originCity", "destinationCity", "transporter", "vehicleNumber"]);
 function operationalWeight(value: unknown): number | null {
   if (value === null) return null;
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) throw new Error("invalid_weight");
@@ -398,22 +456,52 @@ export function sanitizeOperationalResult(name: ToolName, value: unknown, args: 
       if (!RESOLUTION_FIELDS.has(field) || seen.has(field) || role !== expectedRole ||
           typeof issue.reference !== "string" || !issue.reference.trim() || issue.reference.length > 200 ||
           /[%_\\\p{Cc}\p{Cf}]/u.test(issue.reference) || !Array.isArray(issue.options) || issue.options.length > 5) throw new Error("invalid_issue");
+      if (field === "billingParty" && (name !== "search_lrs" || typeof args.billingParty !== "string" || issue.reference !== args.billingParty)) throw new Error("invalid_billing_issue");
       seen.add(field);
       const options = issue.options.map(v => {
         const option = object(v);
+        if ((field === "billingParty") !== (option.role === "billingParty")) throw new Error("invalid_option");
         if (!RESOLUTION_ROLES.has(String(option.role)) || typeof option.label !== "string" || !option.label.trim()) throw new Error("invalid_option");
-        return { role: option.role, label: option.role === "vehicleNumber" ? identifier(option.label) : displayText(option.label, 120) };
+        const clean: ObjectValue = { role: option.role, label: option.role === "vehicleNumber" ? identifier(option.label) : displayText(option.label, 120) };
+        // r7: a party choice may carry its Customer Master location to tell plants apart (display text only).
+        if ((PARTY_CHOICE_FIELDS.has(field) || MEANING_CHOICE_FIELDS.has(field)) && option.detail !== undefined) {
+          if (typeof option.detail !== "string" || !option.detail.trim()) throw new Error("invalid_option_detail");
+          clean.detail = displayText(option.detail, 60);
+        }
+        return clean;
       });
-      return { field, reference: displayText(issue.reference, 120), role, options };
+      if (issue.confirm !== undefined && (issue.confirm !== true || !PARTY_CHOICE_FIELDS.has(field) || options.length !== 1)) throw new Error("invalid_confirm");
+      return { field, reference: displayText(issue.reference, 120), role, options, ...(issue.confirm === true ? { confirm: true } : {}) };
     });
     if (envelope.continuation_ready !== undefined && typeof envelope.continuation_ready !== "boolean") throw new Error("invalid_continuation_state");
-    return envelope.continuation_ready === true ? { clarification: true, issues, continuation_ready: true } : { clarification: true, issues };
+    return envelope.continuation_ready === true && !seen.has("billingParty") ? { clarification: true, issues, continuation_ready: true } : { clarification: true, issues };
   }
   if (envelope.status !== "ok") throw new Error("invalid_operational_status");
+  // WhatsApp has an absolute bill-rate prohibition. Reject rate-bearing keys
+  // before any ERP value can reach rendering, including future capability
+  // payloads accidentally returned through this operational boundary.
+  const forbidden = /(?:rate|freight|cost|amount|payment|billing|ledger|salary|outstanding)/iu;
+  const inspectKeys = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    for (const [key, child] of Object.entries(v as Record<string, unknown>)) {
+      if (forbidden.test(key)) throw new Error("forbidden_financial_field");
+      inspectKeys(child);
+    }
+  };
+  inspectKeys(envelope.result);
   const source = object(envelope.result);
   const podUnknown = name === "get_lr_detail" && source.found === true && object(source.lr).pod_present === undefined;
   const result = sanitizeResult(name, podUnknown ? { ...source, lr: { ...object(source.lr), pod_present: false } } : source, args);
   if (podUnknown) delete object(result.lr).pod_present; // Never render a fabricated POD absence.
+  // r7: the server may name the party identities it resolved (labels only) so the reply shows which company was counted.
+  if (envelope.resolved !== undefined) {
+    const resolved = object(envelope.resolved), names: ObjectValue = {};
+    for (const [key, label] of Object.entries(resolved)) {
+      if (!PARTY_CHOICE_FIELDS.has(key) || typeof label !== "string" || !label.trim()) throw new Error("invalid_resolved");
+      names[key] = displayText(label, 120);
+    }
+    result.resolved = names;
+  }
   if (source.total_loading_weight !== undefined) {
     result.total_loading_weight = operationalWeight(source.total_loading_weight);
     if (!Number.isSafeInteger(source.loading_weight_records) || Number(source.loading_weight_records) < 0 || Number(source.loading_weight_records) > Number(source.total_count)) throw new Error("invalid_weight_count");

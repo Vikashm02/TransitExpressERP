@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
-import { validateOperationalArguments, type ToolName, type ObjectValue } from "./whatsappAssistantSchemas.ts";
+import { validateOperationalArguments, validateStoredOperationalArguments, type ToolName, type ObjectValue } from "./whatsappAssistantSchemas.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,6 +29,18 @@ type SharedFilters = {
 export type WhatsappAssistantTools = ReturnType<typeof createWhatsappAssistantTools>;
 
 export type WhatsappAssistantConversation = Readonly<{ senderPhone: string; eventId: string }>;
+export type PartyRolePlanInput = Readonly<{ operation: ToolName; filters: ObjectValue; entityEvidence: string }>;
+
+function semanticOperation(name: ToolName, input: ObjectValue): string {
+  if (name === "search_lrs") return input.countOnly === true ? "lr_count" : "lr_list";
+  if (name === "search_pending_pods") return input.countOnly === true ? "pending_pod_count" : "pending_pod_list";
+  if (name === "get_lr_detail") return "lr_detail";
+  return "pod_detail";
+}
+const VERIFIABLE_FIELDS = new Set(["consignor", "consignee", "partySearch", "bookingBranch", "fromStation", "toStation"]);
+function sparseFilters(args: ObjectValue): ObjectValue {
+  return Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null && value !== undefined));
+}
 
 export function createWhatsappAssistantTools(admin: SupabaseClient, appUserId: string, conversation?: WhatsappAssistantConversation) {
   if (!UUID.test(appUserId)) throw new Error("Invalid resolved WhatsApp ERP identity.");
@@ -37,17 +49,45 @@ export function createWhatsappAssistantTools(admin: SupabaseClient, appUserId: s
   }
 
   return Object.freeze({
+    partyRoleBegin: async (plan: PartyRolePlanInput, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) return { status: "unavailable" };
+      const args = validateStoredOperationalArguments(plan.operation, plan.filters);
+      return invoke(admin, "whatsapp_internal_party_role_begin", {
+        p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone,
+        p_event_id: conversation.eventId, p_operation: semanticOperation(plan.operation, args),
+        p_filters: sparseFilters(args), p_entity_evidence: requiredText(plan.entityEvidence, 200, "Entity evidence"),
+      }, signal);
+    },
+    // r17 (SQL 133r): latest LR entered, top materials, and the "top companies" side question. One event-bound RPC.
+    // r20 (SQL 134l): kind latest_place = the latest LR entered at one place; filters = { place, direction: from | to | null }.
+    insightQuery: async (kind: "latest_lr" | "latest_place" | "rank_material" | "rank_party", filters: { lrDateFrom?: string; lrDateTo?: string } | { place: string; direction: "from" | "to" | null }, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) return { status: "unavailable" };
+      if (!["latest_lr", "latest_place", "rank_material", "rank_party"].includes(kind)) throw new Error("Invalid insight kind");
+      if (kind === "latest_place" && !("place" in filters && typeof filters.place === "string" && filters.place.trim().length >= 2 && filters.place.length <= 80
+        && [null, "from", "to"].includes(filters.direction))) throw new Error("Invalid place query");
+      return invoke(admin, "whatsapp_internal_insight_query", {
+        p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone, p_event_id: conversation.eventId,
+        p_kind: kind, p_filters: kind === "latest_lr" ? {} : filters,
+      }, signal);
+    },
+    partyRoleContinue: async (selection: string, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) return { status: "no_pending" };
+      return invoke(admin, "whatsapp_internal_party_role_continue", {
+        p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone,
+        p_event_id: conversation.eventId, p_selection: requiredText(selection, 200, "Role selection"),
+      }, signal);
+    },
     // One fixed INTERNAL RPC includes permission checks, entity resolution and
     // the answer query. No resolver retry, fallback or model-controlled identity.
-    operationalQuery: async (name: ToolName, input: ObjectValue, signal?: AbortSignal): Promise<JsonObject> => {
+    operationalQuery: async (name: ToolName, input: ObjectValue, signal?: AbortSignal, verifiedFields: readonly string[] = []): Promise<JsonObject> => {
       const args = validateOperationalArguments(name, input);
-      return conversation
-        ? invoke(admin, "whatsapp_internal_operational_begin", {
+      if (!conversation) throw new Error("Trusted conversation identity is required for operational execution.");
+      // r8: reference fields whose meaning the user's OWN words made explicit (computed by the runtime from the message,
+      // never from model output). Only fields present in the validated arguments; omitted entirely when empty.
+      const verified = [...new Set(verifiedFields)].filter((f) => VERIFIABLE_FIELDS.has(f) && typeof args[f] === "string").sort();
+      return invoke(admin, "whatsapp_internal_event_bound_begin", {
           p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone,
-          p_event_id: conversation.eventId, p_operation: name, p_filters: args,
-        }, signal)
-        : invoke(admin, "whatsapp_internal_operational_query", {
-          p_app_user_id: appUserId, p_operation: name, p_filters: args,
+          p_event_id: conversation.eventId, p_operation: name, p_filters: verified.length ? { ...args, verifiedFields: verified.join(",") } : args,
         }, signal);
     },
     continuePending: async (selection: string, signal?: AbortSignal): Promise<JsonObject> => {
@@ -64,50 +104,35 @@ export function createWhatsappAssistantTools(admin: SupabaseClient, appUserId: s
       material?: string;
       status?: string;
       entryStatus?: string;
-    }, signal?: AbortSignal): Promise<JsonObject> => invoke(admin, "whatsapp_search_lrs", {
-      p_app_user_id: appUserId,
-      p_lr_date_from: date(input.lrDateFrom),
-      p_lr_date_to: date(input.lrDateTo),
-      p_created_at_from: timestamp(input.createdAtFrom),
-      p_created_at_to: timestamp(input.createdAtTo),
-      p_lr_number: text(input.lrNumber, 80),
-      p_consignor: text(input.consignor, 200),
-      p_consignee: text(input.consignee, 200),
-      p_party_search: text(input.partySearch, 200),
-      p_vehicle_number: text(input.vehicleNumber, 80),
-      p_material: text(input.material, 200),
-      p_status: status(input.status),
-      p_entry_status: entryStatus(input.entryStatus),
-      p_count_only: Boolean(input.countOnly),
-      p_limit: limit(input.limit),
-      p_offset: offset(input.offset),
-    }, signal),
+    }, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) throw new Error("Trusted conversation identity is required for operational execution.");
+      return invokeResult(admin, "whatsapp_internal_event_bound_execute", { p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone, p_event_id: conversation.eventId, p_operation: semanticOperation("search_lrs", input as ObjectValue), p_filters: validateStoredOperationalArguments("search_lrs", input as ObjectValue) }, signal);
+    },
 
-    getLrDetail: async (lrNumber: string, signal?: AbortSignal): Promise<JsonObject> => invoke(admin, "whatsapp_get_lr_detail", {
-      p_app_user_id: appUserId,
-      p_lr_number: requiredText(lrNumber, 80, "LR number"),
-    }, signal),
+    getLrDetail: async (lrNumber: string, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) throw new Error("Trusted conversation identity is required for operational execution.");
+      return invokeResult(admin, "whatsapp_internal_event_bound_execute", { p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone, p_event_id: conversation.eventId, p_operation: "lr_detail", p_filters: validateStoredOperationalArguments("get_lr_detail", { lrNumber, countOnly: false, limit: 10, offset: 0 }), }, signal);
+    },
 
-    searchPendingPods: async (input: SharedFilters & { minPendingDays?: number }, signal?: AbortSignal): Promise<JsonObject> => invoke(admin, "whatsapp_search_pending_pods", {
-      p_app_user_id: appUserId,
-      p_min_pending_days: boundedInteger(input.minPendingDays, 0, 36500, 0),
-      p_lr_date_from: date(input.lrDateFrom),
-      p_lr_date_to: date(input.lrDateTo),
-      p_created_at_from: timestamp(input.createdAtFrom),
-      p_created_at_to: timestamp(input.createdAtTo),
-      p_consignor: text(input.consignor, 200),
-      p_consignee: text(input.consignee, 200),
-      p_vehicle_number: text(input.vehicleNumber, 80),
-      p_count_only: Boolean(input.countOnly),
-      p_limit: limit(input.limit),
-      p_offset: offset(input.offset),
-    }, signal),
+    searchPendingPods: async (input: SharedFilters & { minPendingDays?: number }, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) throw new Error("Trusted conversation identity is required for operational execution.");
+      return invokeResult(admin, "whatsapp_internal_event_bound_execute", { p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone, p_event_id: conversation.eventId, p_operation: semanticOperation("search_pending_pods", input as ObjectValue), p_filters: validateStoredOperationalArguments("search_pending_pods", input as ObjectValue) }, signal);
+    },
 
-    getPodDetail: async (lrNumber: string, signal?: AbortSignal): Promise<JsonObject> => invoke(admin, "whatsapp_get_pod_detail", {
-      p_app_user_id: appUserId,
-      p_lr_number: requiredText(lrNumber, 80, "LR number"),
-    }, signal),
+    getPodDetail: async (lrNumber: string, signal?: AbortSignal): Promise<JsonObject> => {
+      if (!conversation) throw new Error("Trusted conversation identity is required for operational execution.");
+      return invokeResult(admin, "whatsapp_internal_event_bound_execute", { p_app_user_id: appUserId, p_sender_phone_e164: conversation.senderPhone, p_event_id: conversation.eventId, p_operation: "pod_detail", p_filters: validateStoredOperationalArguments("get_pod_detail", { lrNumber, countOnly: false, limit: 10, offset: 0 }), }, signal);
+    },
   });
+}
+
+// whatsapp_internal_event_bound_execute answers with the operational envelope {status:"ok",result}; the
+// legacy sanitizers take the inner result. Any other status (clarification, rejected, already_processed) stays an error.
+async function invokeResult(admin: SupabaseClient, rpc: string, args: JsonObject, signal?: AbortSignal): Promise<JsonObject> {
+  const data = await invoke(admin, rpc, args, signal);
+  const result = data.result;
+  if (data.status !== "ok" || !result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid WhatsApp operational query response.");
+  return result as JsonObject;
 }
 
 async function invoke(admin: SupabaseClient, rpc: string, args: JsonObject, signal?: AbortSignal): Promise<JsonObject> {

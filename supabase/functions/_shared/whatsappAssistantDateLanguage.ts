@@ -9,6 +9,13 @@ export const CURRENT_MONTH_ALIASES = [
   "iss mahine",
   "ye mahina",
   "इस महीने",
+  // r14: common staff spellings of "is month" (owner corpus O2 "Ese month").
+  "ese month",
+  "ise month",
+  "esse month",
+  "isi month",
+  "is mahina",
+  "ese mahine",
 ] as const;
 
 export const LAST_MONTH_ALIASES = [
@@ -18,6 +25,11 @@ export const LAST_MONTH_ALIASES = [
   "pichle mahine",
   "pichhle mahine",
   "पिछले महीने",
+  // r14: common staff spellings of "last month".
+  "pichla month",
+  "pichhla month",
+  "pichle mhine",
+  "pichla mahina",
 ] as const;
 
 export const CURRENT_MONTH_PATTERN = CURRENT_MONTH_ALIASES.map(escapeRegex).join("|");
