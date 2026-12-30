@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Pencil, Printer, Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import BillFormatPicker, { useBillFormat } from "@/components/billing/BillFormatPicker";
 import BillPrint from "@/components/billing/BillPrint";
 import EditBillDialog from "@/components/billing/EditBillDialog";
 import ShareBillDialog from "@/components/billing/ShareBillDialog";
@@ -38,6 +39,8 @@ function BillPrintPageContent() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+
+  const { choice, pick } = useBillFormat(detail);
 
   const billId = Number(params.id);
 
@@ -90,6 +93,9 @@ function BillPrintPageContent() {
   return (
     <div className="bg-muted/40 py-6 print:bg-white print:py-0">
       <div className={styles.toolbar}>
+        <div className="mr-auto">
+          <BillFormatPicker choice={choice} onPick={pick} />
+        </div>
         <Button variant="outline" onClick={() => router.push("/billing")}>
           <ArrowLeft className="h-3.5 w-3.5" />
           Back
@@ -113,6 +119,8 @@ function BillPrintPageContent() {
         billingParty={detail.billingParty}
         lines={detail.lines}
         company={company}
+        format={choice.format}
+        showBank={choice.showBank}
       />
 
       <EditBillDialog
@@ -126,6 +134,7 @@ function BillPrintPageContent() {
         open={shareOpen}
         onOpenChange={setShareOpen}
         billId={detail.bill.id}
+        initialChoice={choice}
       />
     </div>
   );

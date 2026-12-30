@@ -94,3 +94,14 @@ export function amountInWords(value: number): string {
 export function countInWords(value: number): string {
   return `${numberToWords(value)} Nos. Only.`;
 }
+
+/**
+ * For the printed bill, where the words must equal the figures:
+ * 112700.7 -> "One Lakh Twelve Thousand Seven Hundred And Seventy Paise Only."
+ */
+export function amountInWordsWithPaise(value: number): string {
+  const totalPaise = Math.round(Math.abs(value) * 100);
+  const paise = totalPaise % 100;
+  const words = integerToWords(Math.floor(totalPaise / 100));
+  return paise ? `${words} And ${twoDigitsToWords(paise)} Paise Only.` : `${words} Only.`;
+}

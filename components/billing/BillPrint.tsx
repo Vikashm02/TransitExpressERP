@@ -3,8 +3,17 @@ import { format, parseISO } from "date-fns";
 import type { BillRecord, BillLineRecord } from "@/components/services/billing.service";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import type { CompanyRecord } from "@/components/services/company.service";
-import { amountInWords, countInWords } from "@/lib/numberToWords";
-import { groupBillLines, plainNumber, printedBillNumber, rupees } from "./billPrintLayout";
+import { amountInWordsWithPaise, countInWords } from "@/lib/numberToWords";
+import {
+  groupBillLines,
+  partyPrintName,
+  plainNumber,
+  printedBillNumber,
+  rateHeading,
+  rupees,
+  weightText,
+  type BillFormat,
+} from "./billPrintLayout";
 import styles from "./BillPrint.module.css";
 
 interface BillPrintProps {
@@ -12,6 +21,10 @@ interface BillPrintProps {
   billingParty: BillingPartyRecord | null;
   lines: BillLineRecord[];
   company: CompanyRecord | null;
+  /** Which table layout to print (see BILL_FORMATS). */
+  format: BillFormat;
+  /** Print our bank details above the signature. */
+  showBank: boolean;
 }
 
 /** GTA (road transport) HSN/SAC code — a fixed statutory constant, not
@@ -27,16 +40,72 @@ function formatDate(value: string, pattern = "dd/MM/yyyy"): string {
   }
 }
 
+/** One row per LR. DC NO and P.O. NO show only when they say something. */
+function LrTable({ lines, bill, format }: { lines: BillLineRecord[]; bill: BillRecord; format: BillFormat }) {
+  const showConsignor = format !== "list-consignee";
+  const showConsignee = format === "list-consignee" || format === "list-both";
+  const showDc = lines.some((line) => line.lr?.dcNumber?.trim());
+  const showPo = new Set(lines.map((line) => line.lr?.poNumber?.trim() ?? "")).size > 1;
+  const leading = 7 + [showConsignor, showConsignee, showDc, showPo].filter(Boolean).length;
+  return (
+    <table className={`${styles.table} ${styles.detailsTable}`}>
+      <thead>
+        <tr>
+          <th>SL No</th>
+          <th>LR NO</th>
+          <th>LR DATE</th>
+          {showPo ? <th>P.O. NO</th> : null}
+          {showDc ? <th>DC NO</th> : null}
+          <th>FROM</th>
+          {showConsignor ? <th>CONSIGNOR</th> : null}
+          {showConsignee ? <th>CONSIGNEE</th> : null}
+          <th>DESTINATION</th>
+          <th>VEHICLE NO.</th>
+          <th>V.TYPE</th>
+          <th>WEIGHT</th>
+          <th>{rateHeading(lines)}</th>
+          <th>FREIGHT</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((line, index) => (
+          <tr key={line.id}>
+            <td>{index + 1}</td>
+            <td className={styles.noWrap}>{(line.lr?.lrNumber ?? "").replace(/^LR[\s-]*(?=\d)/i, "")}</td>
+            <td className={styles.noWrap}>{line.lr ? formatDate(line.lr.lrDate, "dd-MM-yyyy") : ""}</td>
+            {showPo ? <td>{line.lr?.poNumber ?? ""}</td> : null}
+            {showDc ? <td>{line.lr?.dcNumber ?? ""}</td> : null}
+            <td>{line.lr?.from ?? ""}</td>
+            {showConsignor ? <td>{partyPrintName(line.lr?.consignor ?? "")}</td> : null}
+            {showConsignee ? <td>{partyPrintName(line.lr?.consignee ?? "")}</td> : null}
+            <td>{line.lr?.to ?? ""}</td>
+            <td className={styles.noWrap}>{line.lr?.vehicleNumber ?? ""}</td>
+            <td>{line.lr?.vehicleType ?? ""}</td>
+            <td>{weightText(line.weight)}</td>
+            <td>{plainNumber(line.rate)}</td>
+            <td>{plainNumber(line.freight)}</td>
+          </tr>
+        ))}
+        {/* A body row, not <tfoot>: browsers repeat a tfoot on every printed page. */}
+        <tr className={styles.totalWeightRow}>
+          <td colSpan={leading + 2}>TOTAL WEIGHT: {weightText(bill.totalWeight)} MT</td>
+          <td>{format === "summary" ? rupees(bill.totalFreight) : ""}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 /**
- * Tax Invoice in the approved landscape format ("CHANDA ACC BILL NO
- * 2475.pdf"): page 1 is the invoice with one row per same From +
- * Destination + Consignor + Rate; page 2 ("Details of Bill no") lists
- * every LR. Every value comes from the Bill, its lines (Weight/Rate/
+ * Tax Invoice (landscape). One letterhead for every party; `format` picks
+ * the table: "summary" = one row per same From + Destination + Consignor +
+ * Rate, with every LR on page 2; the "list" formats = every LR on the
+ * invoice itself. Every value comes from the Bill, its lines (Weight/Rate/
  * Freight from `billingCalculations.ts`), the LR, the Billing Party or
  * the Company Master — nothing is recalculated here. Each page is a
  * `[data-bill-sheet]` so Share can put each on its own PDF page.
  */
-export default function BillPrint({ bill, billingParty, lines, company }: BillPrintProps) {
+export default function BillPrint({ bill, billingParty, lines, company, format, showBank }: BillPrintProps) {
   const companyName = company?.companyName || "";
   const address = [company?.address, company?.city, company?.pincode].filter(Boolean).join(", ");
   const jurisdictionCity = (company?.city || "").toUpperCase();
@@ -56,7 +125,7 @@ export default function BillPrint({ bill, billingParty, lines, company }: BillPr
   return (
     <div className={styles.document}>
       {/* ================= PAGE 1 — TAX INVOICE ================= */}
-      <div className={styles.sheet} data-bill-sheet="">
+      <div className={`${styles.sheet} ${format === "summary" ? "" : styles.listSheet}`} data-bill-sheet="">
         <div className={styles.brandBlock}>
           {company?.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -83,7 +152,7 @@ export default function BillPrint({ bill, billingParty, lines, company }: BillPr
 
         <div className={styles.metaGrid}>
           <div className={styles.partyBlock}>
-            <div>M/S : {billingParty?.name || ""}</div>
+            <div>M/S : {partyPrintName(billingParty?.name || "")}</div>
             {billingParty?.address ? <div className={styles.preLine}>{billingParty.address}</div> : null}
             {billingParty?.city ? <div>{billingParty.city}</div> : null}
             <div className={styles.partyGstin}>
@@ -102,34 +171,38 @@ export default function BillPrint({ bill, billingParty, lines, company }: BillPr
 
         <div className={styles.transportLine}>Transportation Charges of your materials under</div>
 
-        <table className={`${styles.table} ${styles.summaryTable}`}>
-          <thead>
-            <tr>
-              <th>SL NO</th>
-              <th>FROM</th>
-              <th>DESTINATION</th>
-              <th>CONSIGNOR</th>
-              <th>WEIGHT</th>
-              <th>RATE PER MT</th>
-              <th>FREIGHT</th>
-            </tr>
-          </thead>
-          <tbody>
-            {summaryRows.map((row, index) => (
-              <tr key={`${row.from}|${row.to}|${row.consignor}|${row.rate}`}>
-                <td>{index + 1}</td>
-                <td>{row.from}</td>
-                <td>{row.to}</td>
-                <td>{row.consignor}</td>
-                <td>{row.weight.toFixed(2)} &nbsp;MT</td>
-                <td>{row.rate.toFixed(2)}</td>
-                <td>{rupees(row.freight)}</td>
+        {format === "summary" ? (
+          <table className={`${styles.table} ${styles.summaryTable}`}>
+            <thead>
+              <tr>
+                <th>SL NO</th>
+                <th>FROM</th>
+                <th>DESTINATION</th>
+                <th>CONSIGNOR</th>
+                <th>WEIGHT</th>
+                <th>{rateHeading(lines)}</th>
+                <th>FREIGHT</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {summaryRows.map((row, index) => (
+                <tr key={`${row.from}|${row.to}|${row.consignor}|${row.rate}`}>
+                  <td>{index + 1}</td>
+                  <td>{row.from}</td>
+                  <td>{row.to}</td>
+                  <td>{partyPrintName(row.consignor)}</td>
+                  <td>{weightText(row.weight)} &nbsp;MT</td>
+                  <td>{row.rate.toFixed(2)}</td>
+                  <td>{rupees(row.freight)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <LrTable lines={lines} bill={bill} format={format} />
+        )}
 
-        <div className={styles.totalsRow}>
+        <div className={styles.totalsRow} data-keep="">
           <div className={styles.notesBlock}>
             {billingParty?.vendorCode ? <div>Vendor Code : {billingParty.vendorCode}</div> : null}
             <div>As Per P.O. Copy Attached</div>
@@ -151,16 +224,16 @@ export default function BillPrint({ bill, billingParty, lines, company }: BillPr
           </table>
         </div>
 
-        <div className={styles.lrCountRow}>
+        <div className={styles.lrCountRow} data-keep="">
           <span>No of Lrs. {lrCount}</span>
           <span>Total {countInWords(lines.length)}</span>
         </div>
 
-        <div className={styles.amountInWordsRow}>TOTAL&nbsp; Rs: {amountInWords(bill.grandTotal)}</div>
+        <div className={styles.amountInWordsRow} data-keep="">TOTAL&nbsp; Rs: {amountInWordsWithPaise(bill.grandTotal)}</div>
         <div className={styles.rule} />
         <div className={styles.eoeLine}>E&amp;O.E</div>
 
-        <div className={styles.certifyBox}>
+        <div className={styles.certifyBox} data-keep="">
           We hereby certify that we have not availed credit of Input Tax charged on Goods &amp; Services
           used in supplying the service under the provision of GST Act
           <span className={styles.certifyStrong}>
@@ -170,11 +243,19 @@ export default function BillPrint({ bill, billingParty, lines, company }: BillPr
           </span>
         </div>
 
-        <div className={styles.signatureRow}>
+        {showBank && company?.accountNumber ? (
+          <div className={styles.bankBlock} data-keep="">
+            <div>BANK ACCOUNT DETAILS :-</div>
+            <div>BANK NAME : {company.bankName}{company.bankBranch ? `, ${company.bankBranch}` : ""}</div>
+            <div>BANK A/C : {company.accountNumber}, IFSC CODE : {company.ifsc}</div>
+          </div>
+        ) : null}
+
+        <div className={styles.signatureRow} data-keep="">
           <div>Prepared By</div>
           <div>Checked By</div>
           <div className={styles.signatoryBlock}>
-            <div className={styles.signatoryTitle}>Authorized Signatory</div>
+            <div className={styles.signatoryTitle}>For {companyName}</div>
             <div className={styles.signatureImagesRow}>
               {company?.signatureUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -185,61 +266,18 @@ export default function BillPrint({ bill, billingParty, lines, company }: BillPr
                 <img src={company.stampUrl} alt="Company stamp" className={styles.stampImg} crossOrigin="anonymous" />
               )}
             </div>
-            <div className={styles.signatoryTitle}>{companyName}</div>
+            <div className={styles.signatoryTitle}>Authorized Signatory</div>
           </div>
         </div>
       </div>
 
-      {/* ================= PAGE 2 — LR DETAILS ================= */}
-      <div className={`${styles.sheet} ${styles.detailsSheet}`} data-bill-sheet="">
-        <div className={styles.detailsHeading}>Details of Bill no &ndash; {billNo}</div>
-
-        <table className={`${styles.table} ${styles.detailsTable}`}>
-          <thead>
-            <tr>
-              <th>SL No</th>
-              <th>LR NO</th>
-              <th>LR DATE</th>
-              <th>DC NO</th>
-              <th>FROM</th>
-              <th>CONSIGNEE</th>
-              <th>DESTINATION</th>
-              <th>VEHICLE NO.</th>
-              <th>V.TYPE</th>
-              <th>WEIGHT</th>
-              <th>RATE PER MT</th>
-              <th>FREIGHT</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line, index) => (
-              <tr key={line.id}>
-                <td>{index + 1}</td>
-                <td>{line.lr?.lrNumber ?? ""}</td>
-                <td>{line.lr ? formatDate(line.lr.lrDate, "dd-MM-yyyy") : ""}</td>
-                <td>{line.lr?.dcNumber ?? ""}</td>
-                <td>{line.lr?.from ?? ""}</td>
-                <td>{line.lr?.consignee ?? ""}</td>
-                <td>{line.lr?.to ?? ""}</td>
-                <td>{line.lr?.vehicleNumber ?? ""}</td>
-                <td>{line.lr?.vehicleType ?? ""}</td>
-                <td>{line.weight.toFixed(3)}</td>
-                <td>{plainNumber(line.rate)}</td>
-                <td>{plainNumber(line.freight)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={9} />
-              <td colSpan={2} className={styles.detailsTotalWeight}>
-                TOTAL WT- {plainNumber(Math.round(bill.totalWeight * 1000) / 1000)} M.T
-              </td>
-              <td>{rupees(bill.totalFreight)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      {/* ================= PAGE 2 — LR DETAILS (summary format) ================= */}
+      {format === "summary" ? (
+        <div className={`${styles.sheet} ${styles.detailsSheet}`} data-bill-sheet="">
+          <div className={styles.detailsHeading}>DETAILS OF BILL NO. {billNo}</div>
+          <LrTable lines={lines} bill={bill} format={format} />
+        </div>
+      ) : null}
     </div>
   );
 }

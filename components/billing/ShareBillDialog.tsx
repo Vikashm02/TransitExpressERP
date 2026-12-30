@@ -12,7 +12,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import BillFormatPicker, { useBillFormat, type BillFormatChoice } from "./BillFormatPicker";
 import BillPrint from "./BillPrint";
+import { pageBreaks } from "./billPrintLayout";
 import { getBill, type BillDetail } from "@/components/services/billing.service";
 import { getCompany, type CompanyRecord } from "@/components/services/company.service";
 import { sharePdfNatively } from "@/components/services/nativePdfShare.service";
@@ -23,6 +25,8 @@ interface ShareBillDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   billId: number | null;
+  /** Format already picked on the print page; else the party's usual one. */
+  initialChoice?: BillFormatChoice;
 }
 
 /**
@@ -39,13 +43,14 @@ interface ShareBillDialogProps {
  * the captured content needs, instead of forcing everything onto one
  * page (which would squish or clip the table/footer/signature).
  */
-export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBillDialogProps) {
+export default function ShareBillDialog({ open, onOpenChange, billId, initialChoice }: ShareBillDialogProps) {
   const [format, setFormat] = useState<ShareFormat>("pdf");
   const [detail, setDetail] = useState<BillDetail | null>(null);
   const [company, setCompany] = useState<CompanyRecord | null>(null);
   const [generating, setGenerating] = useState(false);
   const [mounted, setMounted] = useState(false);
   const captureRef = useRef<HTMLDivElement>(null);
+  const { choice, pick, reset } = useBillFormat(detail, initialChoice);
 
   useEffect(() => {
     setMounted(true);
@@ -55,6 +60,7 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
     if (!open || !billId) return;
 
     setDetail(null);
+    reset();
 
     let cancelled = false;
 
@@ -71,10 +77,18 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
     return () => {
       cancelled = true;
     };
-  }, [open, billId]);
+  }, [open, billId, reset]);
 
   async function handleShare() {
     if (!detail || !captureRef.current) return;
+
+    // Same fix as LedgerExportDialog: html2canvas measures each font with a
+    // hidden <img>, which the app's `img { display: block }` reset throws
+    // off, so the text would be drawn too low, on top of the table lines.
+    const baselineFix = document.createElement("style");
+    baselineFix.textContent =
+      'body > div[style*="visibility: hidden"] > img[src^="data:image/gif"] { display: inline !important; }';
+    document.head.appendChild(baselineFix);
 
     try {
       setGenerating(true);
@@ -174,10 +188,18 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
         for (const sheet of sheets.length ? sheets : [root]) {
           const canvas = await capture(sheet);
           const pageHeightPx = (canvas.width * pageHeight) / pageWidth;
-          let renderedPx = 0;
+          const marginPx = (canvas.width * 8) / pageWidth;
+          // Break a long bill only between table rows / blocks, never through one.
+          const sheetBox = sheet.getBoundingClientRect();
+          const pxPerCss = canvas.width / sheetBox.width;
+          const blockEnds = Array.from(sheet.querySelectorAll("tr, [data-keep]")).map((el) => {
+            const box = el.getBoundingClientRect();
+            return { top: (box.top - sheetBox.top) * pxPerCss, bottom: (box.bottom - sheetBox.top) * pxPerCss };
+          });
 
-          while (renderedPx < canvas.height) {
-            const sliceHeightPx = Math.min(pageHeightPx, canvas.height - renderedPx);
+          for (const [renderedPx, endPx] of pageBreaks(canvas.height, pageHeightPx, marginPx, blockEnds)) {
+            const sliceHeightPx = endPx - renderedPx;
+            const topMm = renderedPx > 0 ? 8 : 0;
 
             const pageCanvas = document.createElement("canvas");
             pageCanvas.width = canvas.width;
@@ -207,12 +229,11 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
               pageCanvas.toDataURL("image/jpeg", 0.95),
               "JPEG",
               0,
-              0,
+              topMm,
               pageWidth,
               sliceHeightMm
             );
 
-            renderedPx += sliceHeightPx;
             pageIndex += 1;
           }
         }
@@ -247,6 +268,7 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
       console.error(error);
       toast.error(`Unable to share Bill as ${format.toUpperCase()}.`);
     } finally {
+      baselineFix.remove();
       setGenerating(false);
     }
   }
@@ -260,6 +282,8 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
         <DialogHeader>
           <DialogTitle>Share Bill</DialogTitle>
         </DialogHeader>
+
+        {detail ? <BillFormatPicker choice={choice} onPick={pick} /> : null}
 
         <div className="flex flex-col gap-2">
           <label className="flex items-center gap-2 text-sm">
@@ -316,6 +340,8 @@ export default function ShareBillDialog({ open, onOpenChange, billId }: ShareBil
                 billingParty={detail.billingParty}
                 lines={detail.lines}
                 company={company}
+                format={choice.format}
+                showBank={choice.showBank}
               />
             </div>
           </div>,
