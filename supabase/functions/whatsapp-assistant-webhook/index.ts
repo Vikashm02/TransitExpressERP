@@ -9,6 +9,8 @@ import { createObserver } from "../_shared/whatsappCanaryObserver.ts";
 import { filterCanaryReplies } from "../_shared/whatsappTransportCanaryOnly.ts";
 
 import { LIMITS, runWhatsappAssistant } from "../_shared/whatsappAssistant.ts";
+import { agentEnabledFor, runWhatsappAgent, type AgentTurn } from "../_shared/whatsappAgent.ts";
+import { loadAgentData } from "../_shared/whatsappAgentData.ts";
 import { createWhatsappExternalAssistantTools, trustedExternalEventId } from "../_shared/whatsappExternalAssistantTools.ts";
 import { createWhatsappAssistantTools } from "../_shared/whatsappAssistantTools.ts";
 
@@ -18,6 +20,7 @@ type WebhookDependencies = {
   // Trusted runtime/test seams only; none can be supplied by a webhook payload.
   waitUntil?: (work: Promise<void>) => void;
   assistant?: typeof runWhatsappAssistant;
+  agent?: typeof runWhatsappAgent;
   fetch?: typeof fetch;
 };
 
@@ -159,6 +162,21 @@ async function processInboundMessage(admin: SupabaseClient, message: InboundMess
   const work = Promise.resolve().then(async () => {
     if (!registered) return;
     try {
+      // Internal, linked and approved staff only, and only for the users switched on in WHATSAPP_AGENT_USERS.
+      // No answer (provider down, timeout, failed number check) falls through to the older assistant below.
+      if (agentEnabledFor(linkedUser, dependencies.env)) {
+        const historyKey = `${linkedUser}|${senderPhone}`;
+        const answer = await (dependencies.agent ?? runWhatsappAgent)(text, {
+          env: dependencies.env, fetch: dependencies.fetch, history: recentTurns(historyKey),
+          loadData: (now, signal) => loadAgentData(admin, linkedUser, now, signal),
+        }).catch(() => null);
+        if (answer?.text.trim()) {
+          rememberTurn(historyKey, { user: text, reply: answer.text });
+          console.info(`[WhatsApp agent] answered lookups=${answer.lookups}`);
+          await sendGupshupOutbound(senderDigits, answer.text, dependencies.env, dependencies.fetch ?? fetch);
+          return;
+        }
+      }
       const result = await (dependencies.assistant ?? runWhatsappAssistant)(text, {
         tools: createWhatsappAssistantTools(admin, linkedUser, {
           senderPhone,
@@ -181,6 +199,18 @@ async function processInboundMessage(admin: SupabaseClient, message: InboundMess
   });
   dependencies.waitUntil(work);
   registered = true;
+}
+
+// The last few turns, for follow-ups such as "aur wadi ka?". Kept only in this instance's memory and never written to the
+// database or logs, so a follow-up can lose its context when the platform starts a new instance.
+const TURN_MS = 30 * 60000, MAX_TURNS = 6;
+const conversations = new Map<string, { at: number; turns: AgentTurn[] }>();
+function recentTurns(key: string): AgentTurn[] {
+  for (const [k, c] of conversations) if (Date.now() - c.at > TURN_MS) conversations.delete(k);
+  return conversations.get(key)?.turns ?? [];
+}
+function rememberTurn(key: string, turn: AgentTurn): void {
+  conversations.set(key, { at: Date.now(), turns: [...recentTurns(key), turn].slice(-MAX_TURNS) });
 }
 
 // r8: fixed text for an authorized sender when no answer can be produced (no details, no data).
