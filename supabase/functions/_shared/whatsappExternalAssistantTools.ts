@@ -18,7 +18,7 @@ const PARAMS: Record<string, string> = {
   material: "p_material", minPendingDays: "p_min_pending_days", countOnly: "p_count_only", limit: "p_limit", offset: "p_offset",
 };
 export const externalToolDefinitions = toolDefinitions.map((definition) => {
-  const properties = Object.fromEntries(Object.entries(definition.parameters.properties).filter(([key]) => key !== "partySearch" && key !== "status"));
+  const properties = Object.fromEntries(Object.entries(definition.parameters.properties).filter(([key]) => key !== "partySearch" && key !== "status" && key !== "billingParty"));
   return {
     ...definition, name: EXTERNAL_NAMES[definition.name],
     description: definition.name === "search_lrs"

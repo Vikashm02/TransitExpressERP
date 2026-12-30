@@ -80,7 +80,8 @@ function setup(options = {}) {
               }
               return { data, error: options.admissionError ? { message: SECRET } : null };
             }
-            return { data: { found: false }, error: options.toolError ? { message: SECRET } : null };
+            // Internal lookups answer in the event-bound envelope since the deployed v137.
+            return { data: name.startsWith('whatsapp_internal_') ? { status: 'ok', result: { found: false } } : { found: false }, error: options.toolError ? { message: SECRET } : null };
           };
           return execute().then(resolve, reject);
         },
@@ -99,6 +100,7 @@ function setup(options = {}) {
       return { status: 'answered', text: REPLY };
     },
   };
+  if (options.agent) deps.agent = options.agent;
   if (options.realCore) delete deps.assistant;
   if (options.noScheduler) delete deps.waitUntil;
   return {
@@ -356,7 +358,8 @@ test('real core timeout does not delay acknowledgement or allow duplicate AI wor
     signal = init.signal; started();
     return await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error(SECRET)), { once: true }));
   });
-  const h = setup({ realCore: true });
+  // No outbound key: the "could not answer" reply would otherwise use the same never-ending fetch.
+  const h = setup({ realCore: true, env: { GUPSHUP_API_KEY: undefined } });
   const response = await h.handler(request());
   assert.equal(response.status, 200);
   await ready;
@@ -387,7 +390,7 @@ test('any internal mapping or lookup uncertainty prevents external fallback', as
 test('internal tool permission failure never retries on external path', async () => {
   const h = setup({ toolError: true, admission: true });
   await acknowledge(h);
-  assert.deepEqual(h.rpcCalls.map((c) => c.name), ['whatsapp_get_lr_detail']);
+  assert.deepEqual(h.rpcCalls.map((c) => c.name), ['whatsapp_internal_event_bound_execute']);
   assert.equal(h.rpcCalls[0].args.p_app_user_id, USER);
 });
 
@@ -893,4 +896,32 @@ test('Outbound: existing GET verification tests still pass (Q)', async () => {
   assert.equal(ok.status, 200);
   assert.equal(await ok.text(), 'challenge123');
   assert.match(ok.headers.get('content-type'), /text\/plain/);
+});
+
+// The understanding layer (whatsappAgent.ts): switched on per user, and the older assistant is always behind it.
+const sent = () => { const texts = []; return { texts, fetch: async (_url, init) => { texts.push(JSON.parse(new URLSearchParams(init.body).get('message')).text); return new Response('{"status":"submitted"}'); } }; };
+test('agent answers a switched-on user and remembers the turn; the older assistant is not called', async () => {
+  const out = sent(), histories = [];
+  const h = setup({ env: { WHATSAPP_AGENT_USERS: USER }, fetch: out.fetch, agent: async (text, d) => { histories.push(d.history.length); return { text: `A:${text}`, lookups: 1 }; } });
+  await acknowledge(h, request(envelope([{ ...DEFAULT_MESSAGE, id: 'a1' }])));
+  await acknowledge(h, request(envelope([{ ...DEFAULT_MESSAGE, id: 'a2', text: { body: 'aur wadi ka?' } }])));
+  assert.deepEqual(out.texts, [`A:${RAW}`, 'A:aur wadi ka?']);
+  assert.deepEqual(histories, [0, 1]);
+  assert.equal(h.assistantCalls.length, 0);
+  assert.ok(!JSON.stringify(h.writes).includes('wadi'));
+});
+test('agent without an answer, or failing, falls back to the older assistant', async () => {
+  for (const agent of [async () => null, async () => { throw new Error(SECRET); }]) {
+    const out = sent(), h = setup({ env: { WHATSAPP_AGENT_USERS: 'all' }, fetch: out.fetch, agent });
+    await acknowledge(h);
+    assert.deepEqual(out.texts, [REPLY]);
+  }
+});
+test('agent never runs when off, for another user, or for unlinked and external numbers', async () => {
+  let runs = 0;
+  const agent = async () => { runs++; return { text: 'x', lookups: 0 }; };
+  for (const options of [{}, { env: { WHATSAPP_AGENT_USERS: ATTACKER } }, { env: { WHATSAPP_AGENT_USERS: 'all' }, link: null, admission: true }, { env: { WHATSAPP_AGENT_USERS: 'all' }, excluded: true }]) {
+    await acknowledge(setup({ ...options, agent, fetch: sent().fetch }));
+  }
+  assert.equal(runs, 0);
 });

@@ -1,14 +1,94 @@
-import { extractInternalEntities, INTERNAL_ENTITY_KEYS, PAST_KAL_MOVEMENT_PATTERN, VEHICLE_COUNT_MOVEMENT_PATTERN, VEHICLE_COUNT_WORD_PATTERN, VEHICLE_WORD_PATTERN } from "./whatsappAssistantOperationalLanguage.ts";
+import { extractInternalEntities, INTERNAL_ENTITY_KEYS, PAST_KAL_MOVEMENT_PATTERN, VEHICLE_COUNT_MOVEMENT_PATTERN, VEHICLE_COUNT_WORD_PATTERN, VEHICLE_WORD_PATTERN, findDateSpans, findSourceSpans, resolveSourceSpans, RANGE_TO_TODAY_START_PATTERN } from "./whatsappAssistantOperationalLanguage.ts";
 import { CURRENT_MONTH_ALIASES, LAST_MONTH_ALIASES, RELATIVE_MONTH_PHRASE_PATTERN, isCurrentMonthAlias, isLastMonthAlias } from "./whatsappAssistantDateLanguage.ts";
-import { toolDefinitions, internalToolDefinitions, validateOperationalArguments, validateArguments, type ObjectValue, type ToolName, type SemanticOp, type SemanticDate, type NluInterpretation, type StageASemanticIntent, nluIntentSchema, stageASemanticIntentSchema, MODELS, object } from "./whatsappAssistantSchemas.ts";
+import { toolDefinitions, internalToolDefinitions, validateOperationalArguments, validateStoredOperationalArguments, validateArguments, type ObjectValue, type ToolName, type SemanticOp, type SemanticDate, type NluInterpretation, type StageASemanticIntent, nluIntentSchema, stageASemanticIntentSchema, MODELS, object } from "./whatsappAssistantSchemas.ts";
 
 export type Language = "en" | "hi" | "hinglish";
 export type PodDetailField = "unloading_weight" | "pod_date" | "unloading_date" | "pod_present" | "proof_present" | "full";
 // Presentation-only metadata. It is deliberately outside `args`, whose
 // strict schema is the complete RPC contract.
-export type QueryPlan = { kind: "query"; name: ToolName; args: ObjectValue; language: Language; operational?: true; podDetailField?: PodDetailField };
-export type Intent = QueryPlan | { kind: "clarification" | "out_of_scope"; language: Language; reason: "year" | "filters" | "party_role" };
-const MONTHS = [
+export type QueryPlan = { kind: "query"; name: ToolName; args: ObjectValue; language: Language; operational?: true; podDetailField?: PodDetailField; yesNo?: true };
+export type PartyRoleClarificationPlan = Readonly<{
+  operation: ToolName;
+  filters: ObjectValue;
+  entityEvidence: string;
+  unresolvedSlot: "partyRole";
+  dateBasis: "lrDate" | "createdDate" | null;
+  lrDateFrom: string | null;
+  lrDateTo: string | null;
+  createdAtFrom: string | null;
+  createdAtTo: string | null;
+  language: Language;
+}>;
+export type Intent = QueryPlan | {
+  kind: "clarification";
+  language: Language;
+  reason: "year" | "filters" | "party_role";
+  clarificationPlan?: PartyRoleClarificationPlan;
+} | { kind: "out_of_scope"; language: Language; reason: "year" | "filters" | "party_role" };
+
+const PARTY_ROLE_OPERATIONS = new Set<ToolName>(["search_lrs", "search_pending_pods"]);
+
+function tryBuildUnlabelledPartyRolePlan(source: string, now: Date, language: Language): PartyRoleClarificationPlan | null {
+  const match = source.match(/^\s*(?:(this|last)\s+month|yesterday|kal)\s+(.+?)\s+(movement|lrs?|vehicles?)\s*\??\s*$/iu);
+  if (!match) return null;
+  const period = match[1]?.toLowerCase();
+  const entityEvidence = match[2].trim();
+  if (!entityEvidence || /\b(?:kitna|kitni|kitne|kitha|gaadi|how|many|count|total|load|loaded|hua|hui)\b/iu.test(entityEvidence)) return null;   // r13: + kitne/kitha
+  const istDate = new Date(now.getTime() + 330 * 60000);
+  const year = istDate.getUTCFullYear(), month = istDate.getUTCMonth() + 1;
+  let from: string, to: string;
+  if (period === "this") [from, to] = monthRange(year, month);
+  else if (period === "last") [from, to] = monthRange(month === 1 ? year - 1 : year, month === 1 ? 12 : month - 1);
+  else {
+    const yesterday = new Date(istDate.getTime() - DAY_MS);
+    from = yesterday.toISOString().slice(0, 10); to = from;
+  }
+  const operation: ToolName = /\b(?:lrs?|vehicles?)\b/iu.test(match[3]) ? "search_lrs" : "search_lrs";
+  const filters = { lrDateFrom: from, lrDateTo: to, countOnly: /movement/iu.test(match[3]), limit: 10, offset: 0, entitySearch: entityEvidence };
+  return makePartyRoleClarificationPlan({ operation, filters, entityEvidence, language, dateBasis: "lrDate", lrDateFrom: from, lrDateTo: to });
+}
+
+/** Validates a server-built clarification plan without making it executable. */
+export function validatePartyRoleClarificationPlan(value: unknown): PartyRoleClarificationPlan {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_clarification_plan");
+  const plan = value as Record<string, unknown>;
+  if (typeof plan.operation !== "string" || !PARTY_ROLE_OPERATIONS.has(plan.operation as ToolName)) throw new Error("invalid_clarification_operation");
+  if (plan.unresolvedSlot !== "partyRole") throw new Error("invalid_clarification_slot");
+  if (typeof plan.entityEvidence !== "string" || !plan.entityEvidence.trim() || plan.entityEvidence.length > 200) throw new Error("invalid_entity_evidence");
+  if (plan.dateBasis !== "lrDate" && plan.dateBasis !== "createdDate" && plan.dateBasis !== null) throw new Error("invalid_date_basis");
+  for (const key of ["lrDateFrom", "lrDateTo", "createdAtFrom", "createdAtTo"] as const) {
+    if (plan[key] !== null && typeof plan[key] !== "string") throw new Error("invalid_date_bound");
+  }
+  if (plan.dateBasis === "lrDate" && (plan.createdAtFrom !== null || plan.createdAtTo !== null)) throw new Error("conflicting_date_basis");
+  if (plan.dateBasis === "createdDate" && (plan.lrDateFrom !== null || plan.lrDateTo !== null)) throw new Error("conflicting_date_basis");
+  const filters = validateStoredOperationalArguments(plan.operation, plan.filters);
+  if (filters.consignor != null || filters.consignee != null) throw new Error("role_already_selected");
+  if (filters.entitySearch !== plan.entityEvidence && filters.partySearch !== plan.entityEvidence) throw new Error("entity_evidence_mismatch");
+  if (plan.language !== "en" && plan.language !== "hi" && plan.language !== "hinglish") throw new Error("invalid_language");
+  return Object.freeze({ ...plan, filters, operation: plan.operation as ToolName }) as PartyRoleClarificationPlan;
+}
+
+export function makePartyRoleClarificationPlan(input: {
+  operation: ToolName;
+  filters: ObjectValue;
+  entityEvidence: string;
+  dateBasis: PartyRoleClarificationPlan["dateBasis"];
+  lrDateFrom?: string | null;
+  lrDateTo?: string | null;
+  createdAtFrom?: string | null;
+  createdAtTo?: string | null;
+  language: Language;
+}): PartyRoleClarificationPlan {
+  return validatePartyRoleClarificationPlan({
+    ...input,
+    unresolvedSlot: "partyRole",
+    lrDateFrom: input.lrDateFrom ?? null,
+    lrDateTo: input.lrDateTo ?? null,
+    createdAtFrom: input.createdAtFrom ?? null,
+    createdAtTo: input.createdAtTo ?? null,
+  });
+}
+export const MONTHS = [
   ["january", "jan", "जनवरी"], ["february", "feb", "फरवरी", "फ़रवरी"],
   ["march", "mar", "मार्च"], ["april", "apr", "अप्रैल"], ["may", "मई"],
   ["june", "jun", "जून"], ["july", "jul", "जुलाई"], ["august", "aug", "अगस्त"],
@@ -41,13 +121,42 @@ export function detectLanguage(text: string): Language {
  */
 export function resolveIntent(raw: string, now = new Date(), internal = false): Intent {
   const language = detectLanguage(raw);
-  const clarify = (reason: "year" | "filters" | "party_role" = "filters"): Intent => ({ kind: "clarification", language, reason });
+  // r13: a yes/no movement question ("aaj acc wadi k liye gaadi laga hai kya") is answered as its count, marked yes/no.
+  if (internal) {
+    const asCount = yesNoAsCount(raw.normalize("NFC"));
+    if (asCount !== null) {
+      const counted = resolveIntent(asCount, now, internal);
+      return counted.kind === "query" && counted.args.countOnly === true ? { ...counted, language, yesNo: true } : counted.kind === "query" ? counted : { ...counted, language };
+    }
+  }
+  if (internal) raw = normalizeOverallCountLanguage(normalizeStaffLanguage(raw.normalize("NFC"), now));
+  // r14: "aur/ya/and/or" outside a quoted name joins two requests or two companies ("acc wadi aur ambuja ko kitne LR",
+  // "X se aur X ko"): always a question, never one combined company name (live since r7: it became a single entity).
+  if (internal && /(?<![\p{L}\p{M}\p{N}_])(?:aur|ya|and|or|और|या)(?![\p{L}\p{M}\p{N}_])/iu.test(raw.replace(/"[^"\r\n]*"|'[^'\r\n]*'/gu, " "))) {
+    return { kind: "clarification", language, reason: "filters" };
+  }
+  // r12: a day reference that could not be made an exact date ("Dt 25" after today) is a date question, never a company.
+  if (internal && /(?<![\p{L}\p{M}\p{N}_])(?:dt\.?|date|dated|tarikh|tareekh|तारीख)\s*[0-9]{1,2}(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])[0-9]{1,2}\s*(?:tarikh|tareekh|तारीख)(?![\p{L}\p{M}\p{N}_])/iu.test(raw)) {
+    return { kind: "clarification", language, reason: "filters" };
+  }
+  const clarify = (reason: "year" | "filters" | "party_role" = "filters", clarificationPlan?: PartyRoleClarificationPlan): Intent => ({ kind: "clarification", language, reason, ...(clarificationPlan ? { clarificationPlan } : {}) });
   let source = raw.normalize("NFC").replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 0x0966)).trim();
+  if (internal) {
+    try {
+      const boundedPlan = tryBuildUnlabelledPartyRolePlan(source, now, language);
+      if (boundedPlan) return clarify("party_role", boundedPlan);
+    } catch { /* Fall through to the established conservative parser. */ }
+  }
+  const quotedRanges: Array<[number, number]> = [];
+  for (const match of source.matchAll(/"[^"\r\n]*"|'[^'\r\n]*'/gu)) quotedRanges.push([match.index!, match.index! + match[0].length]);
+  const acceptedSourceSpans = resolveSourceSpans(findSourceSpans(source)).accepted;
   if (word("finance|freight|invoice|billing|payment|balance|amount|salary|settlement|settle|sql|delete|update|insert|write|बिल|भुगतान|पैसा|रकम|मिटाओ").test(source) ||
       word("bills?\\s+(?:no\\.?|number)|lrs?\\s*\\d+\\s+ka\\s+bills?|lrs?\\s+ka\\s+bills?").test(source)) return { kind: "out_of_scope", language, reason: "filters" };
   if (/[\p{Cc}\p{Cf}]/u.test(source)) return clarify();
   if (internal && (/^\d+$/u.test(source) || word("(?:first|last)\\s+(?:lrs?|pods?)").test(source))) return clarify();
   let internalFields: ObjectValue = {};
+  let inferredUnlabelledEntity = false;
+  let partyRoleAmbiguous = false;
   if (internal) {
     // An exact LR plus a bounded POD field question is a record lookup, not an
     // unlabelled entity search. Resolve it before generic entity extraction.
@@ -63,6 +172,15 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
     source = normalizePendingPodLanguage(source);
     try { const extracted = extractInternalEntities(source); source = extracted.source; internalFields = extracted.fields; }
     catch { return clarify(); }
+    // Bounded English date-prefix constructions can establish an unlabelled
+    // entity span without assigning a party role. The operation noun must be
+    // explicit; arbitrary date-prefixed text is not treated as an entity.
+    if (!Object.hasOwn(internalFields, "entitySearch")) {
+      const unlabelled = source.match(/^\s*(?:last\s+month|this\s+month|yesterday|today|kal)\s+(.+?)\s+(?:movement|lrs?|vehicles?)\s*$/iu);
+      if (unlabelled?.[1] && !/\b(?:kitna|kitni|kitne|gaadi|gadi|load|loaded|hua|hui|how|many|count|total)\b/iu.test(unlabelled[1])) {
+        internalFields.entitySearch = cleanEntity(unlabelled[1]); inferredUnlabelledEntity = true;
+      }
+    }
     // A name containing Kal is data; only an unconsumed temporal "kal"
     // reaches this guard. The completed-movement form is reviewed below.
     if (word("kal").test(source) && !word(PAST_KAL_MOVEMENT_PATTERN).test(source)) return clarify();
@@ -79,18 +197,47 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
   const vehicleCountLanguage = `(?:(?:${VEHICLE_COUNT_WORD_PATTERN})\\s+(?:${VEHICLE_WORD_PATTERN})|कितनी\\s+गाड़ी|how\\s+many\\s+vehicles?|vehicles?\\s+(?:loaded|went))`;
   const loadCountLanguage = `(?:${VEHICLE_COUNT_WORD_PATTERN})\\s+(?:load|lode|loaded)\\s+(?:hua|hue|hui)`;
   const bareLoadCount = internal && word(loadCountLanguage).test(source);
-  const hasVehicleCount = internal && (word(vehicleCountLanguage).test(source) || bareLoadCount);
-  const hasLr = (internal && word("drafts?|final").test(source)) || hasVehicleCount || word("lrs?|एलआर|एल आर|lr[0-9]+").test(source);
+  const hasVehicleCount = internal && (word(vehicleCountLanguage).test(source) || bareLoadCount ||
+    (word("vehicles?").test(source) && findDateSpans(source).length > 0));
+  const hasMovement = internal && word("movement|loading|लोडिंग|लोड").test(source);
+  const hasLr = (internal && word("drafts?|final").test(source)) || hasVehicleCount || hasMovement || word("lrs?|एलआर|एल आर|lr[0-9]+").test(source);
   const hasPod = word("pods?|पीओडी|पी ओ डी").test(source);
   if (!hasLr && !hasPod) return internal && word(`${VEHICLE_COUNT_WORD_PATTERN}|how\\s+many`).test(source)
     ? clarify() : { kind: "out_of_scope", language, reason: "filters" };
+  // Gate 5B-0 deliberately fails closed for LR movement requests whose
+  // unquoted all-time wording cannot yet be compiled to a trusted upper date
+  // bound. Apply this only after operation classification so POD/commercial
+  // requests and quoted entity text retain their established behavior.
+  const hasUnquotedAllTime = internal && findDateSpans(raw.normalize("NFC").trim()).some((span) => span.dateKind === "all_time" &&
+    !quotedRanges.some(([start, end]) => span.start >= start && span.end <= end) &&
+    !acceptedSourceSpans.some((entity) => (entity.kind === "entity" || entity.kind === "direction") && span.start >= entity.start && span.end <= entity.end));
+  const hasReviewedDirection = acceptedSourceSpans.some((span) => span.kind === "direction") ||
+    (quotedRanges.length > 0 && word("(?:k|ke)\\s+liye").test(raw));
+  const hasEntityEvidence = Object.keys(internalFields).some((key) => ["consignor", "consignee", "partySearch", "entitySearch"].includes(key));
+  if (hasUnquotedAllTime && hasLr && !hasPod && !hasReviewedDirection && hasEntityEvidence) return clarify();
+  if (hasLr && !hasPod && hasUnquotedAllTime) {
+    // Compiled below from the trusted IST clock; never accept an unbounded
+    // query after consuming all-time wording.
+  }
   const args: ObjectValue = { ...internalFields };
-  // A reviewed overall count, not a general meaning for "abhi tak".
-  const overallConsignee = internal && typeof args.consignee === "string" &&
-    word(`abhi\\s+tak\\s+(?:${VEHICLE_COUNT_WORD_PATTERN})\\s+(?:${VEHICLE_WORD_PATTERN})\\s+(?:laga|lagi|load|lode|loaded)`).test(source);
-  if (overallConsignee) source = source.replace(word("abhi\\s+tak"), " ");
+  // Unlabelled English party references in list/pending requests require a
+  // role clarification; ordinary reviewed movement-count grammar is unchanged.
+  // "for X" names no party role in count requests either (policy: never search both roles): it gets the same
+  // bounded party-role clarification plan as list/show/pending requests instead of a role-less entitySearch execution.
+  const forEntity = typeof args.entitySearch === "string" && raw.toLowerCase().includes(`for ${String(args.entitySearch).toLowerCase()}`);
+  if (internal && args.entitySearch != null && args.consignor == null && args.consignee == null && (hasLr || hasPod) &&
+      (inferredUnlabelledEntity || forEntity || /(?:\b(?:list|show)\s+lrs?\b[\s\S]*\bfor\b|\bpending\s+pods?\b[\s\S]*\bfor\b)/iu.test(raw))) partyRoleAmbiguous = true;
+  // r11 (F5): every other role-less reference ("X ka/ke/ki/mein kitne LR", "X kitne LR", "X ke kitne POD pending") gets
+  // the same role question. Policy: "X ka" must clarify; never default a role or search both roles.
+  if (internal && args.entitySearch != null && args.consignor == null && args.consignee == null && (hasLr || hasPod)) partyRoleAmbiguous = true;
+  // An unlabelled company is not a party role. Internal execution must wait
+  // for consignor/consignee evidence instead of routing entitySearch broadly.
+  // The former overall-consignee shortcut consumed all-time wording and could
+  // leave an unbounded query. Gate 5B-0 intentionally disables that shortcut
+  // until trusted all-time bounds are available.
+  const overallConsignee = false;
   const pastKal = internal && word(PAST_KAL_MOVEMENT_PATTERN).test(source);
-  let countOnly = false, explicitList = false, detail = false, created = false, pending = false;
+  let countOnly = false, explicitList = false, detail = false, created = false, pending = false, allTime = Boolean(hasUnquotedAllTime && hasLr && !hasPod && (hasReviewedDirection || !hasEntityEvidence));
   let range: [string, string] | undefined;
   // Consumption preserves all non-matching text so an unsupported filter cannot
   // silently broaden a query. Duplicate semantic fields are rejected too.
@@ -112,7 +259,7 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
     // Explicit role labels support natural single/multi-word names. Delimiters
     // terminate entities; any remaining words must still pass the grammar.
     const entity = `("[^"\\r\\n]+"|'[^'\\r\\n]+'|[\\p{L}\\p{M}][\\p{L}\\p{M}\\p{N} .&-]*?)`;
-    const end = `(?=\\s+(?:ke|ka|ki|के|का|की|mein|में|se|से|for|in|on|lrs?|pods?|consignor|consignee|material|party|status|vehicle)(?![\\p{L}\\p{M}\\p{N}_])|$|[,?])`;
+    const end = `(?=\\s+(?:ke|ka|ki|के|का|की|mein|में|se|से|for|in|on|from|to|through|tak|तक|lrs?|pods?|consignor|consignee|material|party|status|vehicle)(?![\\p{L}\\p{M}\\p{N}_])|$|[,?])`;
     take(new RegExp(`(?<![\\p{L}\\p{M}])(?:consignor|sender|प्रेषक)\\s*[:=]?\\s*${entity}${end}`, "giu"), (m) => put("consignor", cleanEntity(m[1])));
     take(new RegExp(`(?<![\\p{L}\\p{M}])(?:consignee|receiver|प्राप्तकर्ता)\\s*[:=]?\\s*${entity}${end}`, "giu"), (m) => put("consignee", cleanEntity(m[1])));
     take(new RegExp(`(?<![\\p{L}\\p{M}])(?:material|सामग्री)\\s*[:=]?\\s*${entity}${end}`, "giu"), (m) => put("material", cleanEntity(m[1])));
@@ -144,6 +291,28 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
     if (internal) take(word("present"), () => put("podState", "present"));
     take(word("pending|लंबित|पेंडिंग"), () => { if (pending) throw new Error("duplicate_pending"); pending = true; });
     if (pending && !hasPod) return clarify();
+    // Relative dates depend only on the trusted server clock, in IST. The
+    // bounded range below is taken before numeric LR/age grammar can split it.
+    const istToday = new Date(now.getTime() + 330 * 60000).toISOString().slice(0, 10);
+    // "<explicit start> se/से aaj/abhi tak" is one bounded period ending on the
+    // trusted IST date. A day+month start without a year means the current IST
+    // year only when that day is not after today; otherwise ask for the year.
+    let rangeNeedsYear = false;
+    take(word(`(${RANGE_TO_TODAY_START_PATTERN})\\s+(?:se|से)\\s+(?:aaj|abhi|आज|अभी)\\s+(?:tak|तक)`), (m) => {
+      const text = m[1].toLowerCase().replace(/\s+/gu, " ");
+      const iso = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(text);
+      const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/u.exec(text);
+      const named = /^(\d{1,2}) (\S+)(?: (\d{4}))?$/u.exec(text);
+      let start: string;
+      if (iso) start = day(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+      else if (dmy) start = day(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+      else if (named && monthIndex.has(named[2])) {
+        start = day(named[3] ? Number(named[3]) : Number(istToday.slice(0, 4)), monthIndex.get(named[2])!, Number(named[1]));
+        if (!named[3] && start > istToday) { rangeNeedsYear = true; return; }
+      } else throw new Error("range_start");
+      setRange([start, istToday]);
+    });
+    if (rangeNeedsYear) return clarify("year");
     take(word("(\\d{1,5})\\s*(?:days?|din|दिन)(?:\\s*(?:se|से))?"), (m) => {
       if (!pending || !hasPod) throw new Error("unsupported_age");
       put("minPendingDays", Number(m[1]));
@@ -154,8 +323,9 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
     take(word(Object.keys(statuses).join("|")), (m) => put("status", statuses[m[0].toLowerCase()]));
     take(word(internal ? "drafts?|final" : "final"), (m) => put("entryStatus", m[0].toLowerCase().replace(/s$/, "")));
 
-    // Relative dates depend only on the trusted server clock, in IST.
-    const istToday = new Date(now.getTime() + 330 * 60000).toISOString().slice(0, 10);
+    if (hasUnquotedAllTime && hasLr && !hasPod) {
+      take(word("abhi\\s+tak|aaj\\s+tak|so\\s+far|till\\s+now"), () => { allTime = true; });
+    }
     take(word(`today|aaj|आज|yesterday|beete kal|बीता कल|${pastKal ? "kal|" : ""}${RELATIVE_MONTH_PHRASE_PATTERN}|this year|is saal|इस साल|last year|pichhle saal|पिछले साल`), (m) => {
       const token = m[0].toLowerCase();
       const today = new Date(istToday);
@@ -189,12 +359,18 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
       setRange([day(years[0], 1, 1), day(years[0], 12, 31)]);
     }
     if (range && dates.length !== 2 && word("from|to|through|se|से|tak|तक").test(source)) return clarify();
+    if (allTime && (range || dates.length || months.length || years.length || created)) return clarify();
     if (overallConsignee && range) return clarify();
     // Without a period or the reviewed consignee construction, "kitna load"
     // might ask for loading weight rather than an LR/movement count.
     if (bareLoadCount && !range && !args.consignee && !args.lrNumber) return clarify();
     if (created && !range) return clarify();
-    if (range) {
+    if (allTime) {
+      args.lrDateFrom = null;
+      args.lrDateTo = istToday;
+      args.createdAtFrom = null;
+      args.createdAtTo = null;
+    } else if (range) {
       if (created) {
         // Calendar end is inclusive in user text; RPC end is exclusive.
         args.createdAtFrom = new Date(`${range[0]}T00:00:00+05:30`).toISOString();
@@ -239,8 +415,139 @@ export function resolveIntent(raw: string, now = new Date(), internal = false): 
     if (pending && args.minPendingDays === undefined) args.minPendingDays = 0;
     const complete = completeArguments(name, args, internal);
     internal ? validateOperationalArguments(name, complete) : validateArguments(name, complete);
+    if (internal && partyRoleAmbiguous) {
+      try {
+        const clarificationPlan = makePartyRoleClarificationPlan({
+          operation: name,
+          filters: complete,
+          entityEvidence: String(args.entitySearch ?? args.partySearch ?? ""),
+          language,
+          dateBasis: complete.createdAtFrom != null ? "createdDate" : "lrDate",
+          lrDateFrom: complete.lrDateFrom ?? null,
+          lrDateTo: complete.lrDateTo ?? null,
+          createdAtFrom: complete.createdAtFrom ?? null,
+          createdAtTo: complete.createdAtTo ?? null,
+        });
+        return clarify("party_role", clarificationPlan);
+      } catch { return clarify("party_role"); }
+    }
     return { kind: "query", name, args: complete, language, ...(internal ? { operational: true as const } : {}) };
   } catch { return clarify(); }
+}
+
+/**
+ * r13 (owner, 2026-10-22: "that type of questions can also come up"): a yes/no question about vehicles loaded or LRs made,
+ * with no count word, is asked as the matching count ("... gaadi laga hai kya" -> "... kitni gaadi lagi"). "LR.. ka POD
+ * aaya/mila kya" becomes the reviewed "LR.. ka pod bana hai". Returns null when the message is not such a question.
+ */
+function yesNoAsCount(source: string): string | null {
+  const t = source.trim().replace(/\s*[?.!]+\s*$/u, "");
+  if (!/(?<![\p{L}\p{M}\p{N}_])(?:kya|kia)$/iu.test(t) || /(?<![\p{L}\p{M}\p{N}_])(?:kitne|kitna|kitni|kitha|how\s+many)(?![\p{L}\p{M}\p{N}_])/iu.test(t)) return null;
+  const body = t.replace(/\s+(?:kya|kia)$/iu, "");
+  const pod = body.match(/^((?:LR\s*)?[0-9]{5,8})\s+(?:ka|ki)\s+pod\s+(?:aaya|aya|aa\s+gaya|aagaya|mila|mil\s+gaya|bana|bna|upload\s+hua|hua)(?:\s+(?:hai|h|he))?$/iu);
+  if (pod) return `${pod[1]} ka pod bana hai`;
+  const vehicle = body.match(/^(.*?)(?:\s*(?:koi|kuch))?\s*(?:gaadi|gadi|gari|gaadiyan|vehicle|truck)(?:\s+(?:koi|kuch))?\s+(?:laga|lagi|lage|lagaya|load\s+hua|load\s+hui|load\s+hue|loaded|gaya|gayi|gai|gaye|bheja|bheji|nikla|nikli)(?:\s+(?:hai|h|he|hain|tha|thi|the))?$/iu);
+  if (vehicle) return `${vehicle[1].trim()} kitni gaadi lagi`.trim();   // keeps a past verb, so "kal" reads as yesterday
+  const lr = body.match(/^(.*?)(?:\s*(?:koi|kuch))?\s*(?:lrs?)(?:\s+(?:koi|kuch))?\s+(?:bana|bani|bane|bna|banaya|create\s+hua|hua)(?:\s+(?:hai|h|he|hain|tha|thi|the))?$/iu);
+  if (lr) return `${lr[1].trim()} kitne LR bane`.trim();   // keeps a past verb, so "kal" reads as yesterday
+  return null;
+}
+const PERIOD_PHRASE = `(?:is|this|last|pichle|pichhle|pichla|pichhla)\\s+(?:month|mahine|mahina)|ye\\s+mahina|is\\s+mahine|aaj|today|yesterday|\\d{4}-\\d{2}-\\d{2}|abhi\\s+tak|ab\\s+tak|(?:${monthPattern})\\s+\\d{4}`;   // r16: + abhi/ab tak, "<month> <year>"
+/**
+ * r12 (owner, 2026-10-22: "fix all post-9PM messages"): staff spellings rewritten into forms the reviewed grammar
+ * already answers. Each rewrite is bounded; anything else is left unchanged and still clarifies.
+ */
+function normalizeStaffLanguage(source: string, now: Date): string {
+  let s = source.trim();
+  const istToday = new Date(now.getTime() + 330 * 60000).toISOString().slice(0, 10);
+  const [ty, tm] = [Number(istToday.slice(0, 4)), Number(istToday.slice(5, 7))];
+  const B = "(?![\\p{L}\\p{M}\\p{N}_])", A = "(?<![\\p{L}\\p{M}\\p{N}_])";
+  // r13: with a past movement verb, "kal" can only be yesterday (as the reviewed "kal kitni gaadi load hui" already reads it);
+  // it must never become part of a company name ("kal acc wadi ke liye ..."). Any future/unclear "kal" is left unchanged.
+  if (/(?<![\p{L}\p{M}\p{N}_])(?:laga|lagi|lage|gaya|gayi|gai|gaye|load\s+hu[aie]|loaded|bana|bane|bani|bheja|bheji|nikla|nikli|tha|thi|the)(?![\p{L}\p{M}\p{N}_])/iu.test(s)
+    && !/(?<![\p{L}\p{M}\p{N}_])(?:[\p{L}]*(?:ega|egi|enge|egaa)|hoga|hogi|honge|jayega|jayegi|jayenge)(?![\p{L}\p{M}\p{N}_])/iu.test(s)) {
+    s = s.replace(/(?<![\p{L}\p{M}\p{N}_])kal(?![\p{L}\p{M}\p{N}_])/iu, "yesterday");
+  }
+  // r14 (eval run-001 A7): "parso" can mean the day before yesterday OR the day after tomorrow; the frozen expectation is a date
+  // question. It is never a company name (live bug: "parso kitni gaadi lagi" asked the role of "parso"). Owner decision pending.
+  if (/(?<![\p{L}\p{M}\p{N}_])(?:parso|parson|parsoon|narso)(?![\p{L}\p{M}\p{N}_])/iu.test(s)) return "dt 99 kitne LR";
+  // r14 (eval run-001 A2): "X wale/wala/waali kitne ..." asks like "X ke kitne ..." (role question), never "X wale" as a name.
+  s = s.replace(/\s+(?:wale|wala|wali|waale|waala|waali)\s+(?=(?:kitne|kitna|kitni)(?![\p{L}\p{M}\p{N}_]))/giu, " ke ");
+  // r13: "kitni gaadi lagi kya" asks the count; "LR.. ka POD kya hai/batao" asks the POD.
+  s = s.replace(/^(.*(?<![\p{L}\p{M}\p{N}_])(?:kitne|kitna|kitni)(?![\p{L}\p{M}\p{N}_]).*?)\s+(?:kya|kia)\s*([?.!]*)$/iu, "$1$2");
+  s = s.replace(/^(LR\s*[0-9]+\s+(?:ka|ki)\s+pod)\s+(?:kya\s+hai|kya\s+h|batao|btao|bolo|dikhao|status(?:\s+kya\s+hai)?)\s*[?.!]*$/iu, "$1");
+  // Chat shorthand: a final "h" is "hai"; "bna" is "bana"; "nhi" is "nahi".
+  s = s.replace(/\s+h\s*([?.!]*)\s*$/iu, " hai$1").replace(new RegExp(`${A}bna${B}`, "giu"), "bana").replace(new RegExp(`${A}nhi${B}`, "giu"), "nahi");
+  // r16 (owner 2026-10-22, live 11:07/11:08): "tk" is "tak"; the perfect tense "lag chuki/chuke hai", "ban chuke hai",
+  // "load ho chuki hai" asks the same as "lagi", "bane", "load hui" (only these verbs; nothing else is rewritten).
+  s = s.replace(new RegExp(`${A}tk${B}`, "giu"), "tak")
+    .replace(new RegExp(`${A}lag\\s+(?:chuki|chuka|chuke|chuki)${B}`, "giu"), "lagi")
+    .replace(new RegExp(`${A}ban\\s+(?:chuki|chuka|chuke)${B}`, "giu"), "bane")
+    .replace(new RegExp(`${A}load\\s+ho\\s+(?:chuki|chuka|chuke)${B}`, "giu"), "load hui");
+  // Vehicle by number (owner: "gari/gaadi number ... are vehicle number last 4 digit"; a bare 4-digit message too):
+  // the whole message names one vehicle and nothing else, so it becomes that vehicle's trip list (count + latest trips).
+  const vehicle = s.match(/^(?:(?:gari|gaadi|gadi|gaddi|garri|gaari|vehicle|truck|trk|गाड़ी|गाडी)\s*(?:no\.?|num(?:ber)?|nmbr|nbr|nambar|नंबर|#)?\s*[:.-]?\s*)?([0-9]{4}|[a-z]{2}\s?[0-9]{1,2}\s?[a-z]{1,3}\s?[0-9]{4})(?:\s*(?:gari|gaadi|gadi|vehicle|truck))?(?:\s+(?:ka|ki|ke))?(?:\s+(?:details?|jaankari|jankari|info|history|trips?|record))?(?:\s+(?:batao|btao|bolo|dikhao|do|dijiye|chahiye))?\s*[?.!]*$/iu);
+  if (vehicle && (/^[0-9]{4}$/u.test(vehicle[1]) || /[a-z]/iu.test(vehicle[1]))) return `show LRs vehicle ${vehicle[1].replace(/\s+/gu, "").toUpperCase()}`;
+  // One LR's details: "LR19799 ka details bolo", "LR19799 kahan se kahan tak hai".
+  s = s.replace(/^(LR\s*[0-9]+)\s+(?:ka\s+|ki\s+|ke\s+)?(?:details?|detail|jaankari|jankari)\s+(?:bolo|btao|bataiye|batado|batao|dikhao|dijiye|do|chahiye|bhejo|send)\s*[?.!]*$/iu, "$1 details");
+  s = s.replace(/^(LR\s*[0-9]+)\s+(?:ka\s+|ki\s+)?(?:kahan|kaha|kidhar)\s+se\s+(?:kahan|kaha|kidhar)\s+(?:tak\s+)?(?:hai|gaya|gayi|gai|gya|jaa\s+raha|ja\s+raha)?\s*(?:hai)?\s*[?.!]*$/iu, "$1 details");
+  // A single day: "Dt 20" / "date 20" / "20 tarikh" = day 20 of the current IST month (only if not after today);
+  // "20 october" without a year = this year (only if not after today). Written as an exact ISO date.
+  const iso = (y: number, m: number, d: number) => { try { const v = day(y, m, d); return v <= istToday ? v : null; } catch { return null; } };
+  s = s.replace(new RegExp(`${A}(?:dt\\.?|date|dated|tarikh|tareekh|तारीख)\\s*([0-9]{1,2})${B}|${A}([0-9]{1,2})\\s*(?:tarikh|tareekh|तारीख)${B}`, "giu"), (whole, a, b) => iso(ty, tm, Number(a ?? b)) ?? whole);
+  s = s.replace(new RegExp(`${A}([0-9]{1,2})\\s+(${monthPattern})(?:\\s+([0-9]{4}))?${B}`, "giu"), (whole, d, mon, y) => {
+    const m = monthIndex.get(String(mon).toLowerCase()); if (!m) return whole;
+    if (y) { try { return day(Number(y), m, Number(d)); } catch { return whole; } }
+    return iso(ty, m, Number(d)) ?? whole;
+  });
+  // r16: "is October month (me)", "October month/mahine me", "October me" name the month only.
+  s = s.replace(new RegExp(`${A}(?:(?:is|iss|this)\\s+)?(${monthPattern})(?:\\s+(?:month|mahine|mahina|mhine))?(?:\\s+(?:me|mein|main|में))?${B}`, "giu"), (whole, mon) => /\s/u.test(whole) ? String(mon) : whole);
+  // r14: a bare month name with no day and no year = that month of this year, only if it is not after the current month
+  // (same rule the owner approved for "20 october" in r12); a later month still asks for the year.
+  s = s.replace(new RegExp(`${A}(?<![0-9]\\s)(${monthPattern})(?!\\s+[0-9]{4})${B}`, "giu"), (whole, mon) => {
+    const key = String(mon).toLowerCase();
+    if (key === "may" || key === "mar") return whole;   // also ordinary English words: never a date without a day/year
+    const m = monthIndex.get(key);
+    return m && m <= tm ? `${mon} ${ty}` : whole;
+  });
+  // "<date> ko" means "on <date>"; it is never a company name.
+  s = s.replace(/([0-9]{4}-[0-9]{2}-[0-9]{2})\s+(?:ko|को)(?=\s)/giu, "$1");
+  // r16: "me/mein" joins (it carries no role since r16, so the period simply moves; the role question follows).
+  // "X ko/ka/ke/ki <period> kitne ..." asks the same as "X ko/ka/ke/ki kitne ... <period>" (only these markers: "se",
+  // "me" and "ke liye" forms keep their reviewed paths). Trailing punctuation stays at the end.
+  s = s.replace(new RegExp(`^(.+?)\\s+(ka|ke|ki|ko|को|me|mein|में)\\s+(${PERIOD_PHRASE})\\s+((?:kitne|kitna|kitni|how\\s+many)${B}.*?)\\s*([?.!]*)$`, "iu"), "$1 $2 $4 $3$5");
+  return s;
+}
+
+/**
+ * r10 (owner rule F4, 2026-10-21): an LR count with no period, or with
+ * "abhi tak", is the overall total to date, for the company if one is given.
+ * Rewrites only reviewed spellings into forms the established grammar already
+ * answers. It never adds or drops a company, role or dated period; everything
+ * else (including any dated "bane", which may mean creation date) is unchanged.
+ */
+function normalizeOverallCountLanguage(source: string): string {
+  let normalized = source;
+  // "ab tak" is the same all-time wording as "abhi tak".
+  normalized = normalized.replace(word("ab\\s+tak"), "abhi tak");
+  // "loade hua" is a spelling of the reviewed "load hua".
+  normalized = normalized.replace(word("loade(?=\\s+(?:hua|hue|hui)(?![\\p{L}\\p{M}\\p{N}_]))"), "load");
+  // "X ko kitne LR" names the consignee exactly like "X ke liye kitne LR".
+  // r14: only when everything before "ko" is a plain name (no other marker or conjunction): "acc wadi se aur acc wadi ko kitne
+  // LR" (live r13 bug) was read as consignee "acc wadi se aur acc wadi"; such mixed questions keep clarifying.
+  normalized = normalized.replace(/^(\s*(?:(?!(?:se|से|ka|ke|ki|ko|को|aur|ya|and|or|me|mein|में|liye|kitne|kitna|kitni)(?![\p{L}\p{M}\p{N}_]))[\p{L}\p{M}\p{N}.()&'/-]+\s+)*?(?:(?!(?:se|से|ka|ke|ki|ko|को|aur|ya|and|or|me|mein|में|liye|kitne|kitna|kitni)(?![\p{L}\p{M}\p{N}_]))[\p{L}\p{M}\p{N}.()&'/-]+))\s+(?:ko|को)\s+(?=(?:kitne|kitna|kitni|कितने|कितनी)\s+(?:lrs?|एलआर)(?![\p{L}\p{M}\p{N}_]))/iu, "$1 ke liye ");
+  // "kitne LR bane (hai)" asks exactly "kitne LR", but only with no dated period,
+  // and only at the start or right after a reviewed direction/branch marker, so
+  // it never creates a role-less company count ("acc wadi ka kitne LR bane").
+  // r11: since F5 sends every role-less company count to the role question, the r10 position limit is no longer needed.
+  // r12: also with a dated period ("aaj/is month/2026-10-20 kitne LR bane"): counted by LR date, which the reply states,
+  // exactly as live v125 already answered "Ye mahina kitna lr bana hai" (LR date 2026-10-01..31).
+  normalized = normalized.replace(/(?<![\p{L}\p{M}\p{N}_])((?:kitne|kitna|kitni|कितने|कितनी|how\s+many)\s+(?:lrs?|एलआर))\s+(?:bane|bana|bani|banaye|banae|बने|बना|बनी)(?:\s+(?:hai|hain|he|h|है|हैं))?(?![\p{L}\p{M}\p{N}_])/giu, "$1");
+  // r11 (F5): "X ka kitna gaadi laga" names no role; read it like "X ke kitna gaadi laga", which reaches the role question.
+  normalized = normalized.replace(/(?<=[\p{L}\p{M}\p{N}.)])\s+ka\s+(?=(?:kitna|kitne|kitni|kitha)\s+(?:gaadi|gadi|gari)(?![\p{L}\p{M}\p{N}_]))/giu, " ke ");
+  // "kitne gaadi X k liye <movement>" asks the same as "X k liye kitne gaadi <movement>".
+  normalized = normalized.replace(/^\s*((?:kitne|kitna|kitni)\s+(?:gaadi|gadi|gari))\s+([\p{L}][\p{L}\p{M}\p{N} .&-]*?)\s+((?:k|ke)\s+liye)\s+(?=(?:load|laga|lagi|lage|loaded)(?![\p{L}\p{M}\p{N}_]))/iu, "$2 $3 $1 ");
+  return normalized;
 }
 
 /**
@@ -265,7 +572,11 @@ function normalizePendingPodLanguage(source: string): string {
   replace("pods?\\s+(?:are\\s+)?pending", "POD pending");
   // "abhi" is grammar only in a recognized pending-POD count construction;
   // it is never stripped from arbitrary input or a company name.
-  normalized = normalized.replace(/\babhi\s+(?=(?:kitna|kitne|kitni|how\s+many)\s+(?:(?:gaadi|gadi|vehicles?|lrs?)\s+pod|pods?)\s+pending\b)/giu, "");
+  normalized = normalized.replace(/\b(?:abhi|ab)(?:\s+tak)?\s+(?=(?:kitna|kitne|kitni|how\s+many)\s+(?:(?:gaadi|gadi|vehicles?|lrs?)\s+(?:ka\s+|ki\s+|ke\s+)?pod|pods?)\s+pending\b)/giu, "");
+  // r9: a pending-POD count is already "as of now", so a trailing "abhi tak" /
+  // "ab tak" / "abhi" adds no period. Only at the very end, right after a
+  // recognized "... POD pending [hai]" count; LR counts keep clarifying.
+  normalized = normalized.replace(/(\b(?:kitna|kitne|kitni|how\s+many)\s+(?:(?:gaadi|gadi|vehicles?|lrs?)\s+(?:ka\s+|ki\s+|ke\s+)?pod|pods?)\s+pending(?:\s+(?:hai|hain|he|h))?)\s+(?:abhi|ab)(?:\s+tak)?(?=\s*[?!.]?\s*$)/giu, "$1");
   return normalized;
 }
 
@@ -275,8 +586,14 @@ function normalizePendingPodLanguage(source: string): string {
  * qualifiers, PII, file/URL requests, or a second task.
  */
 function explicitPodDetailLr(source: string): { lrNumber: string; field: PodDetailField } | null {
-  const lrPattern = /(?<![\p{L}\p{M}\p{N}_])lr\s*([0-9]+)(?![-\p{L}\p{M}\p{N}_])/giu;
-  const lrMatches = [...source.matchAll(lrPattern)];
+  let lrPattern = /(?<![\p{L}\p{M}\p{N}_])lr\s*([0-9]+)(?![-\p{L}\p{M}\p{N}_])/giu;
+  let lrMatches = [...source.matchAll(lrPattern)];
+  if (lrMatches.length === 0) {
+    // r8: staff often omit the "LR" prefix ("19792 ka pod bana hai"). One bare 5–8 digit number counts as the LR number
+    // ONLY in this POD-detail form: the residual check below still rejects any other word, a second number or a task.
+    lrPattern = /(?<![\p{L}\p{M}\p{N}_])([0-9]{5,8})(?![-\p{L}\p{M}\p{N}_])/giu;
+    lrMatches = [...source.matchAll(lrPattern)];
+  }
   if (lrMatches.length !== 1) return null;
 
   let residual = source.replace(lrPattern, " ");
@@ -351,7 +668,7 @@ Rules:
 - For month+year (e.g., "september 2026"), use {kind:"month_year", month:9, year:2026}.
 - entryStatus is draft only when explicitly requested, otherwise null (final default).
 - Explicit branch/source city/destination city/transporter labels populate their respective fields.
-- Unlabelled names populate entitySearch, NOT a guessed party/material/branch role. Only a complete reviewed count-and-movement construction with "X ka" can establish consignee; generic "X ka" cannot.
+- Unlabelled names populate entitySearch, NOT a guessed party/material/branch role. The ambiguous "X ka" construction never establishes consignor or consignee; explicit directional constructions such as "X se" (source), "X ke liye", "X ko" or "X mein" (destination) may establish the corresponding role only when the complete movement meaning proves it.
 - "X ke account mein" remains entitySearch, not consignee. Bare "kal" is ambiguous; only a complete past/completed LR movement count may mean yesterday. Do not infer a period from "abhi tak" except a complete directional overall count.
 - Directional unlabelled references populate originSearch/destinationSearch; the server resolves party/location ambiguity.
 - Explicit consignor/consignee/material/party labels populate only that named role.

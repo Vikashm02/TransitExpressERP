@@ -4,7 +4,13 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
+import { observeOpaquePaths } from "../_shared/whatsappCanaryPathObserver.ts";
+import { createObserver } from "../_shared/whatsappCanaryObserver.ts";
+import { filterCanaryReplies } from "../_shared/whatsappTransportCanaryOnly.ts";
+
 import { LIMITS, runWhatsappAssistant } from "../_shared/whatsappAssistant.ts";
+import { agentEnabledFor, runWhatsappAgent, type AgentTurn } from "../_shared/whatsappAgent.ts";
+import { loadAgentData } from "../_shared/whatsappAgentData.ts";
 import { createWhatsappExternalAssistantTools, trustedExternalEventId } from "../_shared/whatsappExternalAssistantTools.ts";
 import { createWhatsappAssistantTools } from "../_shared/whatsappAssistantTools.ts";
 
@@ -14,6 +20,7 @@ type WebhookDependencies = {
   // Trusted runtime/test seams only; none can be supplied by a webhook payload.
   waitUntil?: (work: Promise<void>) => void;
   assistant?: typeof runWhatsappAssistant;
+  agent?: typeof runWhatsappAgent;
   fetch?: typeof fetch;
 };
 
@@ -26,7 +33,7 @@ type LinkedUser = {
 };
 
 export function createWebhookHandler(dependencies: WebhookDependencies) {
-  return async (req: Request): Promise<Response> => {
+  const handle = async (req: Request, observer: ReturnType<typeof createObserver>): Promise<Response> => {
     if (req.method === "GET") return handleVerification(req, dependencies.env);
     if (req.method !== "POST") return response(405, { ok: false, code: "method_not_allowed" });
 
@@ -36,10 +43,12 @@ export function createWebhookHandler(dependencies: WebhookDependencies) {
     const serviceRoleKey = dependencies.env("SUPABASE_SERVICE_ROLE_KEY") ?? dependencies.env("SERVICE_ROLE_KEY") ?? "";
     if (!appSecret && !gupshupSecret) {
       console.error("[WhatsApp assistant webhook] required authentication secret is not configured");
+      observer.boundary("misconfigured", false, false);
       return response(500, { ok: false, code: "server_misconfigured" });
     }
     if (!supabaseUrl || !serviceRoleKey) {
       console.error("[WhatsApp assistant webhook] required server configuration is missing");
+      observer.boundary("misconfigured", false, false);
       return response(500, { ok: false, code: "server_misconfigured" });
     }
 
@@ -48,13 +57,23 @@ export function createWebhookHandler(dependencies: WebhookDependencies) {
     const gupshupHeader = req.headers.get("x-transjit-webhook-secret");
     const metaValid = appSecret ? await hasValidMetaSignature(rawBody, signature, appSecret) : false;
     const gupshupValid = gupshupSecret && gupshupHeader && (await constantTimeSecretEqual(gupshupHeader, gupshupSecret));
+    observer.boundary(metaValid || gupshupValid ? "authenticated" : "rejected", Boolean(metaValid), Boolean(gupshupValid));
     if (!metaValid && !gupshupValid) {
       console.warn("[WhatsApp assistant webhook] rejected request with invalid signature");
       return response(401, { ok: false, code: "invalid_signature" });
     }
 
-    const payload = parseObject(rawBody);
+    let payload = parseObject(rawBody);
+    observer.inspect(payload);
     if (!payload) return response(400, { ok: false, code: "invalid_payload" });
+
+    observeOpaquePaths(payload, dependencies.env);
+
+    // Authenticated transport-only interception. OFF returns the original payload.
+    const canary = filterCanaryReplies(payload, dependencies.env);
+    observer.match(canary.allMatched ? "all_matched" : canary.payload !== payload ? "partial" : "unmatched");
+    if (canary.allMatched) return response(200, { ok: true });
+    payload = canary.payload;
 
     try {
       const admin = dependencies.createAdmin(supabaseUrl, serviceRoleKey);
@@ -66,6 +85,11 @@ export function createWebhookHandler(dependencies: WebhookDependencies) {
     // Internal checks finish before acknowledgement. External admission and AI
     // run only in registered background work; neither blocks acknowledgement.
     return response(200, { ok: true });
+  };
+  return async (req: Request): Promise<Response> => {
+    const observer = createObserver(req.method, dependencies.env);
+    try { return await handle(req, observer); }
+    finally { observer.finish(); }
   };
 }
 
@@ -138,6 +162,21 @@ async function processInboundMessage(admin: SupabaseClient, message: InboundMess
   const work = Promise.resolve().then(async () => {
     if (!registered) return;
     try {
+      // Internal, linked and approved staff only, and only for the users switched on in WHATSAPP_AGENT_USERS.
+      // No answer (provider down, timeout, failed number check) falls through to the older assistant below.
+      if (agentEnabledFor(linkedUser, dependencies.env)) {
+        const historyKey = `${linkedUser}|${senderPhone}`;
+        const answer = await (dependencies.agent ?? runWhatsappAgent)(text, {
+          env: dependencies.env, fetch: dependencies.fetch, history: recentTurns(historyKey),
+          loadData: (now, signal) => loadAgentData(admin, linkedUser, now, signal),
+        }).catch(() => null);
+        if (answer?.text.trim()) {
+          rememberTurn(historyKey, { user: text, reply: answer.text });
+          console.info(`[WhatsApp agent] answered lookups=${answer.lookups}`);
+          await sendGupshupOutbound(senderDigits, answer.text, dependencies.env, dependencies.fetch ?? fetch);
+          return;
+        }
+      }
       const result = await (dependencies.assistant ?? runWhatsappAssistant)(text, {
         tools: createWhatsappAssistantTools(admin, linkedUser, {
           senderPhone,
@@ -149,14 +188,33 @@ async function processInboundMessage(admin: SupabaseClient, message: InboundMess
       if ((result?.status === "answered" || result?.status === "clarification" || result?.status === "out_of_scope") && result.text?.trim()) {
         await sendGupshupOutbound(senderDigits, result.text, dependencies.env, dependencies.fetch ?? fetch);
       } else if (result?.status === "unavailable") {
+        // r8: an authorized staff member always gets a reply; "unavailable" used to end in silence.
         console.info("[WhatsApp assistant webhook] assistant unavailable");
+        await sendGupshupOutbound(senderDigits, UNAVAILABLE_REPLY, dependencies.env, dependencies.fetch ?? fetch);
       }
-    } catch { /* Includes unexpected assistant errors; no log or retry. */ }
+    } catch {
+      // Unexpected assistant error: no details are logged or sent, no retry; the authorized sender still gets a fixed reply.
+      try { await sendGupshupOutbound(senderDigits, UNAVAILABLE_REPLY, dependencies.env, dependencies.fetch ?? fetch); } catch { /* fail closed */ }
+    }
   });
   dependencies.waitUntil(work);
   registered = true;
 }
 
+// The last few turns, for follow-ups such as "aur wadi ka?". Kept only in this instance's memory and never written to the
+// database or logs, so a follow-up can lose its context when the platform starts a new instance.
+const TURN_MS = 30 * 60000, MAX_TURNS = 6;
+const conversations = new Map<string, { at: number; turns: AgentTurn[] }>();
+function recentTurns(key: string): AgentTurn[] {
+  for (const [k, c] of conversations) if (Date.now() - c.at > TURN_MS) conversations.delete(k);
+  return conversations.get(key)?.turns ?? [];
+}
+function rememberTurn(key: string, turn: AgentTurn): void {
+  conversations.set(key, { at: Date.now(), turns: [...recentTurns(key), turn].slice(-MAX_TURNS) });
+}
+
+// r8: fixed text for an authorized sender when no answer can be produced (no details, no data).
+const UNAVAILABLE_REPLY = "LR/POD assistant abhi jawab nahi de paya. Kripya thodi der baad dobara poochhein. / The LR/POD assistant could not answer right now. Please try again shortly.";
 function trustedInternalEventId(value: unknown): string {
   const normalized = String(value);
   if (!/^[1-9][0-9]*$/.test(normalized)) throw new Error("Invalid internal event identity.");
