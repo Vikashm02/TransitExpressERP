@@ -119,7 +119,7 @@ export async function getBill(id: number): Promise<BillDetail> {
   const bill = fromRow(billRow as unknown as BillRow);
 
   const [linesResult, masterParty, lrs] = await Promise.all([
-    supabase.from(BILL_LRS_TABLE).select("*").eq("bill_id", id),
+    supabase.from(BILL_LRS_TABLE).select("*").eq("bill_id", id).order("id"),
     getBillingParty(bill.billingPartyId).catch(() => null),
     getLRs(),
   ]);

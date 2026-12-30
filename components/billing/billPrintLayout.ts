@@ -74,3 +74,97 @@ export function groupBillLines(lines: SummaryLineInput[]): SummaryRow[] {
     freight: Math.round(row.freight * 100) / 100,
   }));
 }
+
+/* ==========================================================
+   BILL FORMATS (print layout only; the saved bill never changes).
+   Taken from the bills issued by hand: one letterhead, four tables.
+========================================================== */
+
+export type BillFormat = "summary" | "list-consignor" | "list-consignee" | "list-both";
+
+export const BILL_FORMATS: { value: BillFormat; label: string; hint: string }[] = [
+  { value: "summary", label: "Summary + LR details page", hint: "ACC Chanda, Ambuja Maratha" },
+  { value: "list-consignor", label: "LR list with Consignor", hint: "ACC Wadi / Jamul, Ambuja Bhatapara, Shree, J K, Orient" },
+  { value: "list-consignee", label: "LR list with Consignee", hint: "Zigma, Enviro Enablers" },
+  { value: "list-both", label: "LR list with Consignor + Consignee", hint: "RE Sustainability (Ramky, RESISPL)" },
+];
+
+/** The print always writes "M/S : " itself; master names often start with it too. */
+export function partyPrintName(name: string): string {
+  return (name ?? "").trim().replace(/^M\s*\/\s*S\b[\s.:-]*/i, "");
+}
+
+const firstTwoWords = (name: string) =>
+  partyPrintName(name).toUpperCase().replace(/[^A-Z0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ");
+
+/**
+ * The format this party normally gets. Apart from the named parties, the
+ * single name column shows the other side: the sender when the party being
+ * billed is the receiver (cement plants), otherwise the receiver.
+ */
+export function defaultBillFormat(partyName: string, lines: { consignee: string }[]): BillFormat {
+  const name = (partyName ?? "").toUpperCase();
+  if (/\bACC\b.*CHANDA\b|AMBUJA.*MARATHA/.test(name)) return "summary";
+  if (/RE SUSTAINABILITY|RAMKY|SUSBDE|RESISPL/.test(name)) return "list-both";
+  const party = firstTwoWords(partyName);
+  const received = lines.filter((line) => party !== "" && firstTwoWords(line.consignee) === party).length;
+  return received * 2 > lines.length ? "list-consignor" : "list-consignee";
+}
+
+/** Parties whose bills carry our bank details. */
+export function defaultShowBank(partyName: string): boolean {
+  return /ZIGMA|SHREE CEMENT/i.test(partyName ?? "");
+}
+
+/**
+ * Rate column heading, read from the billed amounts themselves: freight =
+ * weight x rate is per MT, freight = rate is per trip, a mix is just "RATE".
+ */
+export function rateHeading(lines: { weight: number; rate: number; freight: number }[]): string {
+  const kinds = new Set<string>();
+  for (const { weight, rate, freight } of lines) {
+    if (!rate) continue;
+    if (Math.abs(weight * rate - freight) < 1) kinds.add("RATE PER MT");
+    else if (Math.abs(rate - freight) < 1) kinds.add("RATE PER TRIP");
+    else kinds.add("RATE");
+  }
+  if (kinds.size === 0) return "RATE PER MT";
+  return kinds.size === 1 ? [...kinds][0] : "RATE";
+}
+
+/** "30.03", or "33.515" when the third decimal is needed. */
+export function weightText(value: number): string {
+  const n = Math.round((Number(value) || 0) * 1000) / 1000;
+  return Math.round(n * 1000) % 10 === 0 ? n.toFixed(2) : n.toFixed(3);
+}
+
+/**
+ * Where to cut a tall bill image into PDF pages: [start, end] pairs. Cuts
+ * fall on the top of the first block (row, totals, signature...) that would
+ * be sliced. Pages after the first leave `margin` free at the top. A tail
+ * with no block in it (the sheet's empty bottom padding) gets no page.
+ */
+export function pageBreaks(
+  height: number,
+  pageHeight: number,
+  margin: number,
+  blocks: { top: number; bottom: number }[]
+): [number, number][] {
+  const contentEnd = Math.min(height, blocks.length ? Math.max(...blocks.map((b) => b.bottom)) + 2 : height);
+  const pages: [number, number][] = [];
+  let start = 0;
+  while (start < height - 1) {
+    const room = start === 0 ? pageHeight : pageHeight - margin * 2;
+    let end = Math.min(start + room, height);
+    if (end < height) {
+      if (contentEnd > end) {
+        const cut = blocks.filter((b) => b.top < end && b.bottom > end && b.top > start + 1).map((b) => b.top);
+        if (cut.length) end = Math.floor(Math.min(...cut));
+      }
+    }
+    pages.push([start, end]);
+    if (end >= contentEnd) break;
+    start = end;
+  }
+  return pages;
+}

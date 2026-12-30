@@ -36,14 +36,17 @@
 /* ---------------- HEADER ---------------- */
 
 .brandBlock {
+  position: relative;
   text-align: center;
 }
 
+/* Beside the name, so it never pushes the signature on to another page. */
 .logoImg {
-  display: block;
-  height: 46px;
+  position: absolute;
+  left: 30mm;
+  top: 2mm;
+  height: 54px;
   width: auto;
-  margin: 0 auto 2px;
   object-fit: contain;
 }
 
@@ -160,22 +163,23 @@
   background: var(--summary-head);
 }
 
-.detailsTable {
-  font-size: 12px;
-}
-
 .detailsTable th {
   background: var(--details-head);
 }
 
-.detailsTable tfoot td {
+.table .totalWeightRow td {
   border: none;
-  font-size: 12px;
+  font-size: 13px;
   padding-top: 3px;
 }
 
-.detailsTotalWeight {
+.table .totalWeightRow td:first-child {
   text-align: right;
+  padding-right: 10mm;
+}
+
+.noWrap {
+  white-space: nowrap;
 }
 
 .table tr {
@@ -188,7 +192,7 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  margin-top: 28px;
+  margin-top: 16px;
   font-weight: 700;
   font-size: 14.5px;
 }
@@ -226,13 +230,13 @@
   display: flex;
   gap: 18mm;
   padding-left: 45mm;
-  margin-top: 22px;
+  margin-top: 14px;
   font-weight: 700;
   font-size: 15px;
 }
 
 .amountInWordsRow {
-  margin-top: 22px;
+  margin-top: 14px;
   font-weight: 700;
   font-size: 14.5px;
   text-transform: uppercase;
@@ -259,10 +263,24 @@
   text-decoration: underline;
 }
 
+.bankBlock {
+  margin-top: 8px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+/* A long LR list runs on to more pages: keep these blocks in one piece. */
+.totalsRow,
+.certifyBox,
+.bankBlock,
+.signatureRow {
+  break-inside: avoid;
+}
+
 .signatureRow {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  margin-top: 26px;
+  margin-top: 16px;
   font-family: Calibri, Carlito, Arial, sans-serif;
   font-size: 15px;
 }
@@ -297,6 +315,61 @@
   object-fit: contain;
 }
 
+/* ---------------- LR LIST FORMATS ----------------
+   Every LR is on the invoice itself, so the blocks around the table sit
+   closer: about 10 LRs fit one page. */
+
+.listSheet {
+  padding: 5mm 10mm 5mm;
+  line-height: 1.22;
+}
+
+.listSheet .companyName {
+  font-size: 38px;
+  line-height: 1;
+}
+
+.listSheet .metaGrid {
+  padding-left: 0;
+}
+
+.listSheet .totalsRow {
+  margin-top: 6px;
+}
+
+.listSheet .lrCountRow {
+  margin-top: 5px;
+}
+
+.listSheet .amountInWordsRow {
+  margin-top: 5px;
+}
+
+.listSheet .certifyBox {
+  margin-top: 2px;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.listSheet .bankBlock {
+  margin-top: 4px;
+}
+
+.listSheet .signatureRow {
+  margin-top: 5px;
+}
+
+.detailsTable {
+  font-size: 11.5px;
+  line-height: 1.15;
+}
+
+.detailsTable th,
+.detailsTable td {
+  padding: 2px 3px;
+}
+
 /* ---------------- PAGE 2 ---------------- */
 
 .detailsHeading {
@@ -312,6 +385,8 @@
   max-width: 297mm;
   margin: 0 auto 12px;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -338,6 +413,9 @@
   .sheet {
     width: 100%;
     min-height: 0;
+    /* Keep the page margin on every page of a long bill. */
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
