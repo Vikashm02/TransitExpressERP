@@ -1,5 +1,6 @@
 import { validatePod, type Pod } from "./pod.schema";
 import type { LRRecord } from "@/components/services/lr.service";
+import { OLD_POD_OPTIONAL_FIELDS, allowBlankFields } from "@/lib/oldDataUploadRules";
 import {
   normalizeLrBulkNumberInput,
   type LrBulkNumberFormatConfig,
@@ -136,6 +137,8 @@ export async function parseAndValidatePodUpload(
   file: File,
   existingLRs: LRRecord[],
   lrNumberConfig: Pick<LrBulkNumberFormatConfig, "prefix" | "prefixLength">,
+  /** LR numbers that already have a POD — those are never uploaded again. */
+  existingPodLrNumbers: string[],
 ): Promise<PodUploadParseResult> {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
@@ -188,6 +191,8 @@ export async function parseAndValidatePodUpload(
   }
 
   const parsedRows: ParsedRow[] = [];
+  const existingPodLrs = new Set(existingPodLrNumbers.map((value) => value.trim().toLowerCase()));
+  const firstRowByLr = new Map<string, number>();
   const lrByNumberLower = new Map(
     existingLRs.map((lr) => [lr.lrNumber.trim().toLowerCase(), lr] as const),
   );
@@ -215,7 +220,12 @@ export async function parseAndValidatePodUpload(
       const matchingLR = lrByNumberLower.get(lrNumber.toLowerCase()) ?? null;
       if (!matchingLR) {
         messages.push(`LR Number "${lrNumber}" was not found in LR Entry.`);
+      } else if (existingPodLrs.has(lrNumber.toLowerCase())) {
+        messages.push(`LR "${lrNumber}" already has a POD. Remove this row; the saved POD is not changed.`);
       }
+      const firstRow = firstRowByLr.get(lrNumber);
+      if (firstRow) messages.push(`LR Number "${lrNumber}" is already used in row ${firstRow}.`);
+      else firstRowByLr.set(lrNumber, rowNumber);
     }
 
     if (podDate && !/^\d{4}-\d{2}-\d{2}$/.test(podDate)) {
@@ -250,7 +260,9 @@ export async function parseAndValidatePodUpload(
       balancePaidOn: "",
     };
 
-    for (const message of Object.values(validatePod(candidate))) {
+    for (const message of Object.values(
+      allowBlankFields(validatePod(candidate), candidate, OLD_POD_OPTIONAL_FIELDS),
+    )) {
       if (message) messages.push(message);
     }
 

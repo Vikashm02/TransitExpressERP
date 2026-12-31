@@ -13,6 +13,7 @@ import {
   validateHistoricalLrCreateNumber,
   type LrBulkNumberFormatConfig,
 } from "@/lib/historicalLrBulkNumber";
+import { OLD_LR_OPTIONAL_FIELDS, allowBlankFields } from "@/lib/oldDataUploadRules";
 import {
   masterAmbiguousMessage,
   masterNotFoundMessage,
@@ -567,7 +568,9 @@ export async function parseAndValidateLRUpload(
       entryStatus: "final",
     };
 
-    for (const message of Object.values(validateLR(candidate))) {
+    for (const message of Object.values(
+      allowBlankFields(validateLR(candidate), candidate, OLD_LR_OPTIONAL_FIELDS),
+    )) {
       if (message) messages.push(message);
     }
 

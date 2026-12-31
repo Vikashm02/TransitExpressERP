@@ -123,6 +123,21 @@ export async function saveCompany(
   return fromRow(data);
 }
 
+/**
+ * Saves only the last used Bill Number. Bulk upload uses this instead of
+ * saveCompany(), which would also write back the LR running number as it was
+ * when the upload started and undo LRs made in the meantime.
+ */
+export async function saveInvoiceRunningNumber(companyId: number, value: number): Promise<void> {
+  const { error } = await supabase
+    .from(TABLE)
+    .update({ invoice_running_number: value })
+    .eq("id", companyId)
+    .select("id")
+    .single();
+  if (error) throw error;
+}
+
 /* ==========================================================
    ASSET UPLOAD (Logo / Signature / Stamp / Digital Signature)
    Requires a public "company-assets" Storage bucket to exist.

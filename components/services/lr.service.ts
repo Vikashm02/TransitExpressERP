@@ -590,6 +590,17 @@ export async function updateLRFinancials(
 }
 
 /* ==========================================================
+   LR STATUS ONLY (bulk uploads)
+   Touches nothing but `status`. A long upload works from LRs loaded
+   earlier, so saving the whole LR could undo a newer edit.
+========================================================== */
+
+export async function updateLRStatus(id: string, status: LR["status"]): Promise<void> {
+  const { error } = await supabase.from(TABLE).update({ status }).eq("id", id).select("id").single();
+  if (error) throw error;
+}
+
+/* ==========================================================
    REASSIGN LR (admin-only)
    A dedicated, minimal update — touches ONLY `assigned_to`, never the
    rest of the LR — so it can't accidentally overwrite any other field.

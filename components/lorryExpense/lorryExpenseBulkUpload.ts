@@ -104,6 +104,13 @@ export interface LorryExpenseUploadParseResult {
 function cellToString(value: unknown): string {
   if (value == null) return "";
 
+  if (value instanceof Date) {
+    const year = value.getUTCFullYear();
+    const month = String(value.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(value.getUTCDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return "";
     if (Number.isInteger(value)) return String(value);
@@ -316,6 +323,33 @@ export async function parseAndValidateLorryExpenseUpload(
       lorryHireRate: parseNumber("Lorry Hire Rate"),
       lorryHireGuaranteedWeight: parseNumber("Lorry Hire Guaranteed Weight"),
     };
+    // Without these the bill cannot be calculated.
+    if (!cellValue(row, "Bill Rate Type")) messages.push("Bill Rate Type is required.");
+    if (!cellValue(row, "Bill Rate")) messages.push("Bill Rate is required.");
+    else if (commercial.billRate === 0) messages.push("Bill Rate must be more than 0.");
+
+    // A rate already saved on the LR is never replaced by an upload.
+    if (matchingLR) {
+      const billRateDiffers =
+        Number(matchingLR.billRate ?? 0) > 0 &&
+        (Number(matchingLR.billRate) !== commercial.billRate ||
+          matchingLR.billRateType !== commercial.billRateType ||
+          (commercial.billRateType === "Guaranteed Weight" &&
+            Number(matchingLR.guaranteedWeight ?? 0) !== commercial.guaranteedWeight));
+      const hireDiffers =
+        Number(matchingLR.lorryHireRate ?? 0) > 0 &&
+        (Number(matchingLR.lorryHireRate) !== commercial.lorryHireRate ||
+          matchingLR.lorryHireType !== commercial.lorryHireType ||
+          (commercial.lorryHireType === "Guaranteed Weight" &&
+            Number(matchingLR.lorryHireGuaranteedWeight ?? 0) !== commercial.lorryHireGuaranteedWeight));
+      if (billRateDiffers) {
+        messages.push(`LR "${lrNumber}" already has a different Bill Rate saved (${matchingLR.billRate}, ${matchingLR.billRateType}). An upload cannot change it.`);
+      }
+      if (hireDiffers) {
+        messages.push(`LR "${lrNumber}" already has a different Lorry Hire saved (${matchingLR.lorryHireRate}, ${matchingLR.lorryHireType}). An upload cannot change it.`);
+      }
+    }
+
     // Same rules as update_lr_financials (and the Financials form).
     if (commercial.billRateType === "Guaranteed Weight" && commercial.guaranteedWeight <= 0) {
       messages.push("Guaranteed Weight is required when Bill Rate Type is Guaranteed Weight.");

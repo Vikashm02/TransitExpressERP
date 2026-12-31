@@ -16,9 +16,9 @@ import {
 } from "./billingBulkUpload";
 import { createBill, getBills } from "@/components/services/billing.service";
 import { rollbackUploadBatch } from "@/components/services/uploadRollback.service";
-import { getCompany, saveCompany } from "@/components/services/company.service";
+import { getCompany, saveInvoiceRunningNumber } from "@/components/services/company.service";
 import { getBillingParties } from "@/components/services/billingParty.service";
-import { getLRs, updateLR, type LRRecord } from "@/components/services/lr.service";
+import { getLRs, updateLRStatus, type LRRecord } from "@/components/services/lr.service";
 import { getPods } from "@/components/services/pod.service";
 
 interface BillingBulkUploadDialogProps {
@@ -117,7 +117,7 @@ export default function BillingBulkUploadDialog({
       if (!priorStatuses.has(lr.id)) {
         priorStatuses.set(lr.id, lr.status);
       }
-      await updateLR(lr.id, { ...lr, status: "Billed" });
+      await updateLRStatus(lr.id, "Billed");
     }
   }
 
@@ -166,7 +166,7 @@ export default function BillingBulkUploadDialog({
           await markLRsBilled(group.values.lrIds, priorStatuses);
         }
 
-        await saveCompany({ ...company, invoiceRunningNumber: nextRunningNumber }, company.id);
+        await saveInvoiceRunningNumber(company.id, nextRunningNumber);
       } catch (error) {
         // All-or-nothing: roll back every Bill created so far in this
         // batch (their `bill_lrs` lines cascade-delete automatically),
@@ -184,7 +184,7 @@ export default function BillingBulkUploadDialog({
               const lr = lrs.find((record) => record.id === lrId);
               if (!lr) return;
               try {
-                await updateLR(lr.id, { ...lr, status: priorStatus });
+                await updateLRStatus(lr.id, priorStatus);
               } catch (rollbackError) {
                 console.error(rollbackError);
               }

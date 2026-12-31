@@ -403,9 +403,8 @@ export async function parseAndValidateBillingUpload(
     const billingPartyCode = groupRows[0].billingPartyCode;
     const billingParty = existingBillingParties.find((party) => party.code === billingPartyCode);
 
-    // Mirrors BillDialog's own auto-fill: PO Number defaults from the
-    // selected Billing Party's own `poNumber` when the row leaves it blank.
-    const poNumber = groupRows.find((row) => row.poNumber)?.poNumber ?? billingParty?.poNumber ?? "";
+    // Blank stays blank: the party's current PO would be wrong on an old bill.
+    const poNumber = groupRows.find((row) => row.poNumber)?.poNumber ?? "";
 
     const lines: BillLineInput[] = groupRows.map((row) => {
       const lr = existingLRs.find(
