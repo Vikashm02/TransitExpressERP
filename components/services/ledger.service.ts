@@ -1,4 +1,5 @@
-import { getBillingParty, type BillingPartyRecord } from "./billingParty.service";
+import { buildPartyBalances, type PartyBalance } from "@/lib/ledgerBalances";
+import { getBillingParties, getBillingParty, type BillingPartyRecord } from "./billingParty.service";
 import { getBills } from "./billing.service";
 import { getCreditNotes } from "./creditNote.service";
 
@@ -155,4 +156,16 @@ export async function getOverallOutstanding(fromDate?: string, toDate?: string):
     .reduce((sum, note) => sum + note.amount, 0);
 
   return totalDebit - totalCredit;
+}
+
+/** Every Billing Party with its all-time balance, highest first — the
+ * Ledger's "By List" view. Read-only. */
+export async function getLedgerPartyBalances(): Promise<PartyBalance<BillingPartyRecord>[]> {
+  const [parties, bills, creditNotes] = await Promise.all([
+    getBillingParties(),
+    getBills(),
+    getCreditNotes(),
+  ]);
+
+  return buildPartyBalances(parties, bills, creditNotes);
 }
