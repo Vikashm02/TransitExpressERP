@@ -52,6 +52,7 @@ const en: TranslationDict = {
   "nav.ledger": "Ledger",
   "nav.reports": "Reports",
   "nav.settings": "Settings",
+  "nav.uploads": "Uploads",
   "nav.staff": "Staff",
 
   // Auth / login

@@ -14,11 +14,11 @@ import {
   type BillingUploadGroup,
   type BillingUploadRowError,
 } from "./billingBulkUpload";
-import { createBill, getBills } from "@/components/services/billing.service";
-import { rollbackUploadBatch } from "@/components/services/uploadRollback.service";
-import { getCompany, saveInvoiceRunningNumber } from "@/components/services/company.service";
+import { getBills } from "@/components/services/billing.service";
+import { importUpload } from "@/components/services/uploadBatch.service";
+import { getCompany } from "@/components/services/company.service";
 import { getBillingParties } from "@/components/services/billingParty.service";
-import { getLRs, updateLRStatus, type LRRecord } from "@/components/services/lr.service";
+import { getLRs } from "@/components/services/lr.service";
 import { getPods } from "@/components/services/pod.service";
 
 interface BillingBulkUploadDialogProps {
@@ -101,48 +101,18 @@ export default function BillingBulkUploadDialog({
     }
   }
 
-  /**
-   * Marks the given LRs as Billed (same rule as BillingListPage), but
-   * records each LR's exact prior status so a later failure can restore it.
-   * Only LRs whose status is actually changed are added to `priorStatuses`.
-   */
-  async function markLRsBilled(
-    lrIds: string[],
-    priorStatuses: Map<LRRecord["id"], LRRecord["status"]>
-  ) {
-    const lrs = await getLRs();
-    const targets = lrs.filter((lr) => lrIds.includes(String(lr.id)) && lr.status !== "Billed");
-
-    for (const lr of targets) {
-      if (!priorStatuses.has(lr.id)) {
-        priorStatuses.set(lr.id, lr.status);
-      }
-      await updateLRStatus(lr.id, "Billed");
-    }
-  }
-
   async function handleImport() {
     if (groups.length === 0) return;
 
     try {
       setImporting(true);
 
-      // Same automatic Bill Number generation BillingListPage's
-      // `handleSubmit` already uses for a single Bill: Invoice Prefix +
-      // zero-padded next running number from Company Master Document
-      // Settings. Reserved in-memory here (not persisted per-bill) so the
-      // whole batch can be rolled back together if any bill fails to
-      // insert — the running number itself is only persisted once, after
-      // every bill has been created successfully.
       const company = await getCompany();
-
       if (!company) {
         toast.error("Configure Company Settings (Invoice Prefix) before creating a Bill.");
         return;
       }
 
-      const createdIds: number[] = [];
-      const priorStatuses = new Map<LRRecord["id"], LRRecord["status"]>();
       const invoiceFormat = { prefix: company.invoicePrefix ?? "", prefixLength: company.invoicePrefixLength || 4 };
       // Old bills keep the Bill Number from the sheet. Bills left blank get
       // the next running number, starting after the highest uploaded one so
@@ -153,55 +123,31 @@ export default function BillingBulkUploadDialog({
       );
       let nextRunningNumber = Math.max(company.invoiceRunningNumber ?? 0, highestUploaded);
 
-      try {
-        for (const group of groups) {
-          let billNumber = group.values.billNumber;
-          if (!billNumber) {
-            nextRunningNumber += 1;
-            billNumber = formatInvoiceNumber(nextRunningNumber, invoiceFormat);
-          }
-
-          const created = await createBill({ ...group.values, billNumber }, group.lines);
-          createdIds.push(created.id);
-          await markLRsBilled(group.values.lrIds, priorStatuses);
+      const bills = groups.map((group) => {
+        let billNumber = group.values.billNumber;
+        if (!billNumber) {
+          nextRunningNumber += 1;
+          billNumber = formatInvoiceNumber(nextRunningNumber, invoiceFormat);
         }
+        return {
+          bill_number: billNumber,
+          bill_date: group.values.billDate,
+          billing_party_id: group.values.billingPartyId,
+          po_number: group.values.poNumber,
+          lines: group.lines.map((line) => ({ lr_id: line.lrId, weight: line.weight, rate: line.rate, freight: line.freight })),
+        };
+      });
 
-        await saveInvoiceRunningNumber(company.id, nextRunningNumber);
-      } catch (error) {
-        // All-or-nothing: roll back every Bill created so far in this
-        // batch (their `bill_lrs` lines cascade-delete automatically),
-        // then restore each LR this upload marked Billed to its exact
-        // prior status. The running number is never persisted unless
-        // every bill succeeded, so it doesn't need to be rolled back.
-        await rollbackUploadBatch("bills", createdIds).catch((rollbackError) =>
-          console.error(rollbackError)
-        );
+      // Saved in one step: all bills or none (migration 138).
+      const count = await importUpload("billing", fileName, bills, nextRunningNumber);
 
-        if (priorStatuses.size > 0) {
-          const lrs = await getLRs();
-          await Promise.all(
-            Array.from(priorStatuses.entries()).map(async ([lrId, priorStatus]) => {
-              const lr = lrs.find((record) => record.id === lrId);
-              if (!lr) return;
-              try {
-                await updateLRStatus(lr.id, priorStatus);
-              } catch (rollbackError) {
-                console.error(rollbackError);
-              }
-            })
-          );
-        }
-
-        throw error;
-      }
-
-      toast.success(`${groups.length} bill${groups.length === 1 ? "" : "s"} imported successfully.`);
+      toast.success(`${count} bill${count === 1 ? "" : "s"} imported successfully.`);
       resetState();
       onOpenChange(false);
       await onImported();
     } catch (error) {
       console.error(error);
-      toast.error(getUserFacingError(error, "Import failed partway through and was rolled back. No bills were added. Please try again."));
+      toast.error(getUserFacingError(error, "Import failed. Nothing was saved. Please try again."));
     } finally {
       setImporting(false);
     }

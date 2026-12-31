@@ -32,7 +32,8 @@ function emptyToNull(value: string): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function toRow(values: LorryExpense) {
+/** Also used by the bulk upload, so both save the same columns. */
+export function lorryExpenseToRow(values: LorryExpense) {
   const row = objectToSnakeCase(values);
   // Digits break generic toSnakeCase (driverAdvance1Date → driver_advance1_date).
   delete row.driver_advance1_date;
@@ -136,7 +137,7 @@ function uniqueNonEmpty(values: string[]): string[] {
 export async function createLorryExpense(values: LorryExpense): Promise<LorryExpenseRecord> {
   const { data, error } = await supabase
     .from(TABLE)
-    .insert(toRow(values))
+    .insert(lorryExpenseToRow(values))
     .select()
     .single();
 
@@ -160,7 +161,7 @@ export async function updateLorryExpense(id: number, values: LorryExpense): Prom
 
   const { data, error } = await supabase
     .from(TABLE)
-    .update(toRow(sanitized))
+    .update(lorryExpenseToRow(sanitized))
     .eq("id", id)
     .select()
     .single();

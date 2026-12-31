@@ -1,8 +1,11 @@
 import type { LRRecord } from "@/components/services/lr.service";
 import type { PodRecord } from "@/components/services/pod.service";
 
+/** Which weight a bill is made on (chosen once per bill, in Create Bill). */
+export type WeightBasis = "loading" | "unloading";
+
 export interface BillingLine {
-  /** false only for "Per Ton (Unloading)" LRs with no POD unloading weight yet. */
+  /** false only when the unloading weight is needed and the POD has none yet. */
   ready: boolean;
   weight: number;
   rate: number;
@@ -23,13 +26,24 @@ export interface BillingLine {
  *                          Bill Rate (the LR's `guaranteedWeight` field,
  *                          never Lorry Hire's).
  *
+ * `basis` is the bill's own loading/unloading choice. It decides the weight
+ * for Fixed (shown only, the amount stays the fixed rate) and both Per Ton
+ * types (amount = that weight x rate). Guaranteed Weight ignores it. Without
+ * a `basis` (bulk upload) the LR's rate type decides, as above.
+ *
  * Reads ONLY Bill Rate data (billRateType / billRate / loadingWeight /
  * guaranteedWeight) plus the linked POD's unloadingWeight. Intentionally
  * never reads lorryHireRate / lorryHireType / lorryHireGuaranteedWeight /
  * lorryHireAmount — the Billing module has zero dependency on Lorry Hire.
  */
-export function computeBillingLine(lr: LRRecord, pod: PodRecord | undefined): BillingLine {
+export function computeBillingLine(lr: LRRecord, pod: PodRecord | undefined, basis?: WeightBasis): BillingLine {
   const rate = lr.billRate;
+
+  if (basis && (lr.billRateType === "Fixed" || lr.billRateType === "Per Ton (Loading)" || lr.billRateType === "Per Ton (Unloading)")) {
+    const weight = basis === "loading" ? lr.loadingWeight : pod?.unloadingWeight ?? 0;
+    if (basis === "unloading" && weight <= 0) return { ready: false, weight: 0, rate, freight: 0 };
+    return { ready: true, weight, rate, freight: lr.billRateType === "Fixed" ? rate : weight * rate };
+  }
 
   switch (lr.billRateType) {
     case "Fixed":

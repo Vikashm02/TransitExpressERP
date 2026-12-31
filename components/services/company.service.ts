@@ -124,9 +124,8 @@ export async function saveCompany(
 }
 
 /**
- * Saves only the last used Bill Number. Bulk upload uses this instead of
- * saveCompany(), which would also write back the LR running number as it was
- * when the upload started and undo LRs made in the meantime.
+ * Saves only the last used Bill Number. saveCompany() would also write
+ * back the LR running number as it was loaded and undo LRs made since.
  */
 export async function saveInvoiceRunningNumber(companyId: number, value: number): Promise<void> {
   const { error } = await supabase

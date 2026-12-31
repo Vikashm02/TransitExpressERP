@@ -13,6 +13,7 @@ import StatCard from "@/components/ui/StatCard";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import BillDialog from "./BillDialog";
 import EditBillDialog from "./EditBillDialog";
+import type { BillCharge } from "./billCharges";
 import ShareBillDialog from "./ShareBillDialog";
 import BillingBulkUploadDialog from "./BillingBulkUploadDialog";
 import BillingTable from "./BillingTable";
@@ -26,7 +27,7 @@ import {
   type BillLineInput,
   type BillRecord,
 } from "@/components/services/billing.service";
-import { getCompany, saveCompany } from "@/components/services/company.service";
+import { getCompany, saveInvoiceRunningNumber } from "@/components/services/company.service";
 import { getLRs, updateLR } from "@/components/services/lr.service";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { STAFF_EDIT_WINDOW_EXPIRED_MESSAGE, canStaffEditRecord } from "@/lib/editWindow";
@@ -38,8 +39,10 @@ const BILL_EXPORT_COLUMNS: ExportColumn<BillRecord>[] = [
   { header: "Bill Number", value: (r) => r.billNumber },
   { header: "Bill Date", value: (r) => r.billDate },
   { header: "No. of LRs", value: (r) => r.lrCount },
+  { header: "Weight Basis", value: (r) => (r.weightBasis === "loading" ? "Loading" : r.weightBasis === "unloading" ? "Unloading" : "") },
   { header: "Total Weight", value: (r) => r.totalWeight },
   { header: "Total Freight", value: (r) => r.totalFreight },
+  { header: "Extra Charges", value: (r) => Math.round((r.grandTotal - r.totalFreight) * 100) / 100 },
   { header: "Grand Total", value: (r) => r.grandTotal },
   createdOnColumn((r) => r.created_at),
 ];
@@ -175,7 +178,7 @@ export default function BillingListPage() {
     );
   }
 
-  async function handleSubmit(values: Bill, lines: BillLineInput[]) {
+  async function handleSubmit(values: Bill, lines: BillLineInput[], charges: BillCharge[]) {
     try {
       setSaving(true);
 
@@ -197,8 +200,9 @@ export default function BillingListPage() {
         "0"
       )}`;
 
-      await createBill({ ...values, billNumber }, lines);
-      await saveCompany({ ...company, invoiceRunningNumber: nextRunningNumber }, company.id);
+      await createBill({ ...values, billNumber }, lines, charges);
+
+      await saveInvoiceRunningNumber(company.id, nextRunningNumber);
       await markLRsBilled(values.lrIds);
 
       toast.success(`Bill ${billNumber} created successfully.`);
