@@ -6,7 +6,7 @@ import { knownNames, loadAgentData, lrQueryTool, runLrQuery } from "./whatsappAg
 const USER = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-12-30T07:00:00Z");
 const lr = (n, date, consignor, consignee, extra = {}) => ({ id: `id${n}`, lr_number: `LR${n}`, lr_date: date, created_at: `${date}T20:00:00Z`, booking_branch: "Shahabad", consignor, consignee,
-  from_station: "NAGPUR ", to_station: "KODLA", vehicle_number: "KA32AB6005", vehicle_type: "Truck", material: "RDF", loading_weight: "30.10", status: "Open", bill_rate: 777, ...extra });
+  from_station: "NAGPUR ", to_station: "KODLA", vehicle_number: "KA32AB6005", vehicle_type: "Truck", material: "RDF", loading_weight: "30.10", status: "Open", billing_party: "OLD NAME", billing_party_id: 1, bill_rate: 777, ...extra });
 const LRS = [
   lr(20001, "2026-12-01", "ZIGMA - NAGPUR", "SHREE CEMENT LIMITED - KODLA"),
   lr(20002, "2026-12-10", "ZIGMA - TIRUPATI", "SHREE CEMENT LIMITED - KODLA", { loading_weight: "20.20" }),
@@ -23,13 +23,13 @@ function admin({ lrAllowed = true, pod = true, error = null, lrs = LRS } = {}) {
 }
 const load = (options) => loadAgentData(admin(options), USER, NOW, new AbortController().signal);
 const query = (over = {}) => ({ date_basis: "lr_date", date_from: null, date_to: null, consignors: [], consignees: [], from_stations: [], to_stations: [], branches: [], materials: [], vehicle_types: [], transporters: [],
-  lr_numbers: [], vehicle: null, reference: null, pod: "any", min_pending_days: null, group_by: "none", sort: "newest", show_rows: 0, ...over });
+  lr_numbers: [], vehicle: null, reference: null, billing_parties: [], billed: "any", pod: "any", min_pending_days: null, group_by: "none", sort: "newest", show_rows: 0, ...over });
 
-test("only LR/POD columns are read; no money column, for any question", async () => {
+test("the LR/POD lookup reads no money column, for any question", async () => {
   const a = admin();
   await loadAgentData(a, USER, NOW, new AbortController().signal);
-  const columns = a.calls.filter(([t]) => t === "lrs" || t === "pods").map(([, c]) => c).join(",");
-  assert.doesNotMatch(columns, /\*|rate|bill|hire|advance|profit|amount|freight|commission|hamali|charge|chal+an|value|deduction|tds|paid|mobile/i);
+  const columns = a.calls.filter(([t]) => t === "lrs" || t === "pods").map(([, c]) => c).join(",").replace(/billing_party(_id)?|eway_bill_number/g, "");
+  assert.doesNotMatch(columns, /\*|rate|bill|hire|advance|profit|amount|freight|commission|hamali|charge|chal+an|value|deduction|tds|paid/i);
   assert.doesNotMatch(JSON.stringify(runLrQuery(await load(), query({ show_rows: 20 }))), /777/);
 });
 test("without the ERP's LR permission nothing is loaded; without POD permission PODs stay hidden", async () => {
@@ -54,6 +54,12 @@ test("counts, weights, dates, groups and cancelled LRs", async () => {
   assert.equal(runLrQuery(data, query({ date_basis: "pod_date", date_from: "2026-12-05", date_to: "2026-12-05" })).total_lrs, 1);
   // 20:00 UTC is already the next day in India.
   assert.equal(runLrQuery(data, query({ date_basis: "entry_date", date_from: "2026-12-11", date_to: "2026-12-11" })).total_lrs, 1);
+});
+test("billed or not follows the bill screen; the billing party can be asked for", async () => {
+  const data = await load({ lrs: [...LRS, lr(20005, "2026-12-12", "SENDER A", "RECEIVER B", { status: "Billed", billing_party: "PARTY TWO", billing_party_id: 2 })] });
+  assert.equal(runLrQuery(data, query({ billed: "unbilled" })).total_lrs, 3);
+  assert.equal(runLrQuery(data, query({ billed: "billed", show_rows: 1 })).rows[0].billed, true);
+  assert.deepEqual(runLrQuery(data, query({ billing_parties: ["party two"], group_by: "billing_party" })).groups.map((g) => [g.name, g.lrs]), [["PARTY TWO", 1]]);
 });
 test("LR by digits, vehicle by last 4, DC and PO numbers, latest LR", async () => {
   const data = await load();

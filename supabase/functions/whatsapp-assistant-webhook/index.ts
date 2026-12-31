@@ -11,6 +11,7 @@ import { filterCanaryReplies } from "../_shared/whatsappTransportCanaryOnly.ts";
 import { LIMITS, runWhatsappAssistant } from "../_shared/whatsappAssistant.ts";
 import { agentEnabledFor, runWhatsappAgent, type AgentTurn } from "../_shared/whatsappAgent.ts";
 import { loadAgentData } from "../_shared/whatsappAgentData.ts";
+import { loadErpAccess } from "../_shared/whatsappAgentErp.ts";
 import { createWhatsappExternalAssistantTools, trustedExternalEventId } from "../_shared/whatsappExternalAssistantTools.ts";
 import { createWhatsappAssistantTools } from "../_shared/whatsappAssistantTools.ts";
 
@@ -168,7 +169,11 @@ async function processInboundMessage(admin: SupabaseClient, message: InboundMess
         const historyKey = `${linkedUser}|${senderPhone}`;
         const answer = await (dependencies.agent ?? runWhatsappAgent)(text, {
           env: dependencies.env, fetch: dependencies.fetch, history: recentTurns(historyKey),
-          loadData: (now, signal) => loadAgentData(admin, linkedUser, now, signal),
+          loadData: async (now, signal) => {
+            const erp = await loadErpAccess(admin, linkedUser, signal);
+            const data = await loadAgentData(admin, linkedUser, now, signal, new Map(erp.parties.map((p) => [String(p.id), p.name])));
+            return data && { ...data, erp };
+          },
         }).catch(() => null);
         if (answer?.text.trim()) {
           rememberTurn(historyKey, { user: text, reply: answer.text });
