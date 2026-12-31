@@ -32,6 +32,8 @@ function emptyToNull(value: string): string | null {
 
 function toRow(values: Pod) {
   const row = objectToSnakeCase(values);
+  row.pod_date = emptyToNull(values.podDate);
+  row.unloading_date = emptyToNull(values.unloadingDate);
   row.proof_url = emptyToNull(values.proofUrl);
   row.balance_paid_on = emptyToNull(values.balancePaidOn);
   return row;
@@ -43,6 +45,10 @@ function fromRow(row: Record<string, unknown>): PodRecord {
   const { id, created_at, updated_at, created_by, updated_by, ...rest } = row;
 
   const pod = objectToCamelCase<Pod>(rest);
+
+  // Old uploaded PODs can have no dates.
+  if (pod.podDate == null) pod.podDate = "";
+  if (pod.unloadingDate == null) pod.unloadingDate = "";
 
   if ((pod as Record<string, unknown>).proofUrl == null) {
     (pod as Record<string, unknown>).proofUrl = "";

@@ -9,9 +9,9 @@ import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 
 import { parseAndValidatePodUpload, type PodUploadRow, type PodUploadRowError } from "./podBulkUpload";
-import { createPod } from "@/components/services/pod.service";
+import { createPod, getPodLrIndex } from "@/components/services/pod.service";
 import { rollbackUploadBatch } from "@/components/services/uploadRollback.service";
-import { updateLR, type LRRecord } from "@/components/services/lr.service";
+import { updateLRStatus, type LRRecord } from "@/components/services/lr.service";
 import { getCompany } from "@/components/services/company.service";
 
 interface PodBulkUploadDialogProps {
@@ -56,7 +56,7 @@ export default function PodBulkUploadDialog({
 
     try {
       setParsing(true);
-      const company = await getCompany();
+      const [company, podIndex] = await Promise.all([getCompany(), getPodLrIndex()]);
       if (!company) {
         toast.error("Company settings are not configured. Configure LR prefix settings before bulk upload.");
         setHasParsed(true);
@@ -73,7 +73,7 @@ export default function PodBulkUploadDialog({
       const result = await parseAndValidatePodUpload(file, existingLRs, {
         prefix: company.lrPrefix || "LR",
         prefixLength: company.lrPrefixLength || 4,
-      });
+      }, podIndex.map((pod) => pod.lrNumber));
       setRows(result.rows);
       setErrors(result.errors);
       setHasParsed(true);
@@ -104,9 +104,10 @@ export default function PodBulkUploadDialog({
         // the linked LR is marked Delivered, its only field touched. Capture
         // the prior status first so a later failure can restore it exactly.
         const lr = existingLRs.find((record) => record.lrNumber === row.values.lrNumber);
-        if (lr && lr.status !== "Delivered" && !priorStatuses.has(lr.id)) {
+        // A billed LR stays billed.
+        if (lr && lr.status !== "Delivered" && lr.status !== "Billed" && !priorStatuses.has(lr.id)) {
           priorStatuses.set(lr.id, lr.status);
-          await updateLR(lr.id, { ...lr, status: "Delivered" });
+          await updateLRStatus(lr.id, "Delivered");
         }
       }
 
@@ -128,7 +129,7 @@ export default function PodBulkUploadDialog({
           const lr = existingLRs.find((record) => record.id === lrId);
           if (!lr) return;
           try {
-            await updateLR(lr.id, { ...lr, status: priorStatus });
+            await updateLRStatus(lr.id, priorStatus);
           } catch (rollbackError) {
             console.error(rollbackError);
           }
