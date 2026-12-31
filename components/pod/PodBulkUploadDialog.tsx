@@ -9,9 +9,9 @@ import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 
 import { parseAndValidatePodUpload, type PodUploadRow, type PodUploadRowError } from "./podBulkUpload";
-import { createPod, getPodLrIndex } from "@/components/services/pod.service";
-import { rollbackUploadBatch } from "@/components/services/uploadRollback.service";
-import { updateLRStatus, type LRRecord } from "@/components/services/lr.service";
+import { getPodLrIndex } from "@/components/services/pod.service";
+import { importUpload } from "@/components/services/uploadBatch.service";
+import type { LRRecord } from "@/components/services/lr.service";
 import { getCompany } from "@/components/services/company.service";
 
 interface PodBulkUploadDialogProps {
@@ -88,55 +88,24 @@ export default function PodBulkUploadDialog({
   async function handleImport() {
     if (rows.length === 0) return;
 
-    const createdIds: number[] = [];
-    // Only LRs whose status this upload actually changed — keyed by LR id,
-    // storing the exact status present before we marked them Delivered.
-    const priorStatuses = new Map<LRRecord["id"], LRRecord["status"]>();
-
     try {
       setImporting(true);
 
-      for (const row of rows) {
-        const created = await createPod(row.values);
-        createdIds.push(created.id);
+      // Saved in one step: all rows or none (migration 138).
+      const count = await importUpload("pod", fileName, rows.map(({ values }) => ({
+        lr_number: values.lrNumber,
+        pod_date: values.podDate,
+        unloading_date: values.unloadingDate,
+        unloading_weight: values.unloadingWeight,
+      })));
 
-        // Mirrors PodListPage's `markLRDelivered` — after a POD is saved,
-        // the linked LR is marked Delivered, its only field touched. Capture
-        // the prior status first so a later failure can restore it exactly.
-        const lr = existingLRs.find((record) => record.lrNumber === row.values.lrNumber);
-        // A billed LR stays billed.
-        if (lr && lr.status !== "Delivered" && lr.status !== "Billed" && !priorStatuses.has(lr.id)) {
-          priorStatuses.set(lr.id, lr.status);
-          await updateLRStatus(lr.id, "Delivered");
-        }
-      }
-
-      toast.success(`${rows.length} POD${rows.length === 1 ? "" : "s"} imported successfully.`);
+      toast.success(`${count} ${count === 1 ? "POD" : "PODs"} imported successfully.`);
       resetState();
       onOpenChange(false);
       await onImported();
     } catch (error) {
       console.error(error);
-
-      // All-or-nothing: delete only PODs created by this upload, then restore
-      // each LR this upload changed to its exact prior status.
-      await rollbackUploadBatch("pods", createdIds).catch((rollbackError) =>
-        console.error(rollbackError)
-      );
-
-      await Promise.all(
-        Array.from(priorStatuses.entries()).map(async ([lrId, priorStatus]) => {
-          const lr = existingLRs.find((record) => record.id === lrId);
-          if (!lr) return;
-          try {
-            await updateLRStatus(lr.id, priorStatus);
-          } catch (rollbackError) {
-            console.error(rollbackError);
-          }
-        })
-      );
-
-      toast.error(getUserFacingError(error, "Import failed partway through and was rolled back. No PODs were added. Please try again."));
+      toast.error(getUserFacingError(error, "Import failed. Nothing was saved. Please try again."));
     } finally {
       setImporting(false);
     }

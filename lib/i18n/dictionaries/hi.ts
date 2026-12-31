@@ -52,6 +52,7 @@ const hi: TranslationDict = {
   "nav.ledger": "खाता बही",
   "nav.reports": "रिपोर्ट",
   "nav.settings": "सेटिंग्स",
+  "nav.uploads": "अपलोड",
   "nav.staff": "स्टाफ़",
 
   // Auth / login

@@ -16,6 +16,8 @@ export const billSchema = z.object({
   billDate: z.string().trim().min(1, "Bill date is required."),
   billingPartyId: z.number().int().positive("Billing party is required."),
   poNumber: z.string().trim(),
+  // Loading or unloading weight, printed on the bill. Empty when not recorded.
+  weightBasis: z.enum(["loading", "unloading"]).nullable().optional(),
   // `lrs.id` is a `uuid` column live (not `bigint`), so each entry here is
   // an LR primary-key string, not a number — matching `LRLineInput.lrId`
   // in billing.service.ts and `selectedLrIds` in BillDialog.tsx.

@@ -1,0 +1,93 @@
+"use client";
+
+import FormDialog from "@/components/ui/FormDialog";
+import { Button } from "@/components/ui/button";
+import type { WeightBasis } from "@/lib/calculations/billingCalculations";
+import { cn } from "@/lib/utils";
+
+export const WEIGHT_BASIS_LABEL: Record<WeightBasis, string> = {
+  loading: "Loading Weight",
+  unloading: "Unloading Weight",
+};
+
+const WEIGHT_CHOICES: { value: WeightBasis; hint: string }[] = [
+  { value: "loading", hint: "Weight on the LR when the truck was loaded." },
+  { value: "unloading", hint: "Weight received at the plant, from the POD. LRs without a POD cannot be billed." },
+];
+
+interface BillOptionsStepProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  weightBasis: WeightBasis | null;
+  onWeightBasisChange: (value: WeightBasis) => void;
+  addCharges: boolean;
+  onAddChargesChange: (value: boolean) => void;
+  onNext: () => void;
+}
+
+/**
+ * First screen of Create Bill: choices that apply to the whole bill. Nothing
+ * is preselected, so the weight is always a deliberate choice. Add further
+ * per-bill questions here as new blocks.
+ */
+export default function BillOptionsStep({ open, onOpenChange, weightBasis, onWeightBasisChange, addCharges, onAddChargesChange, onNext }: BillOptionsStepProps) {
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Create Bill"
+      description="Choose how this bill should be made, then select the LRs."
+      footer={
+        <>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={onNext} disabled={!weightBasis}>Next</Button>
+        </>
+      }
+    >
+      <fieldset>
+        <legend className="mb-3 text-base font-medium">Which weight should this bill use?</legend>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {WEIGHT_CHOICES.map(({ value, hint }) => (
+            <label
+              key={value}
+              className={cn(
+                "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4",
+                weightBasis === value && "border-primary ring-1 ring-primary"
+              )}
+            >
+              <input
+                type="radio"
+                name="bill-weight-basis"
+                className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                checked={weightBasis === value}
+                onChange={() => onWeightBasisChange(value)}
+              />
+              <span>
+                <span className="block font-medium">{WEIGHT_BASIS_LABEL[value]}</span>
+                <span className="block text-sm text-muted-foreground">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Per-ton LRs are charged on this weight. Fixed-rate LRs keep their amount; only the weight shown changes.
+        </p>
+      </fieldset>
+
+      <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4">
+        <input
+          type="checkbox"
+          className="mt-1 h-4 w-4 shrink-0 accent-primary"
+          checked={addCharges}
+          onChange={(event) => onAddChargesChange(event.target.checked)}
+        />
+        <span>
+          <span className="block font-medium">Add detention or other extra charges</span>
+          <span className="block text-sm text-muted-foreground">
+            You enter the amounts on the next screen. You can also add them later with Edit Bill.
+          </span>
+        </span>
+      </label>
+    </FormDialog>
+  );
+}

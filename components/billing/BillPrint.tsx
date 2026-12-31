@@ -4,13 +4,16 @@ import type { BillRecord, BillLineRecord } from "@/components/services/billing.s
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import type { CompanyRecord } from "@/components/services/company.service";
 import { amountInWordsWithPaise, countInWords } from "@/lib/numberToWords";
+import { chargesTotal, type BillCharge } from "./billCharges";
 import {
+  chargeRowText,
   groupBillLines,
   partyPrintName,
   plainNumber,
   printedBillNumber,
   rateHeading,
   rupees,
+  weightHeading,
   weightText,
   type BillFormat,
 } from "./billPrintLayout";
@@ -20,6 +23,8 @@ interface BillPrintProps {
   bill: BillRecord;
   billingParty: BillingPartyRecord | null;
   lines: BillLineRecord[];
+  /** Detention and other extra charges, printed between freight and total. */
+  charges: BillCharge[];
   company: CompanyRecord | null;
   /** Which table layout to print (see BILL_FORMATS). */
   format: BillFormat;
@@ -40,8 +45,18 @@ function formatDate(value: string, pattern = "dd/MM/yyyy"): string {
   }
 }
 
+/** The rows under the freight rows; nothing when the bill has no charges. */
+function ChargeRows({ charges, lines, colSpan, amount }: { charges: BillCharge[]; lines: BillLineRecord[]; colSpan: number; amount: (value: number) => string }) {
+  return charges.map((charge, index) => (
+    <tr key={index}>
+      <td colSpan={colSpan}>{chargeRowText(charge.description, lines.find((line) => line.lrId === charge.lrId)?.lr?.lrNumber)}</td>
+      <td>{amount(charge.amount)}</td>
+    </tr>
+  ));
+}
+
 /** One row per LR. DC NO and P.O. NO show only when they say something. */
-function LrTable({ lines, bill, format }: { lines: BillLineRecord[]; bill: BillRecord; format: BillFormat }) {
+function LrTable({ lines, bill, format, charges = [] }: { lines: BillLineRecord[]; bill: BillRecord; format: BillFormat; charges?: BillCharge[] }) {
   const showConsignor = format !== "list-consignee";
   const showConsignee = format === "list-consignee" || format === "list-both";
   const showDc = lines.some((line) => line.lr?.dcNumber?.trim());
@@ -62,7 +77,7 @@ function LrTable({ lines, bill, format }: { lines: BillLineRecord[]; bill: BillR
           <th>DESTINATION</th>
           <th>VEHICLE NO.</th>
           <th>V.TYPE</th>
-          <th>WEIGHT</th>
+          <th>{weightHeading(bill.weightBasis)}</th>
           <th>{rateHeading(lines)}</th>
           <th>FREIGHT</th>
         </tr>
@@ -86,6 +101,7 @@ function LrTable({ lines, bill, format }: { lines: BillLineRecord[]; bill: BillR
             <td>{plainNumber(line.freight)}</td>
           </tr>
         ))}
+        <ChargeRows charges={charges} lines={lines} colSpan={leading + 2} amount={plainNumber} />
         {/* A body row, not <tfoot>: browsers repeat a tfoot on every printed page. */}
         <tr className={styles.totalWeightRow}>
           <td colSpan={leading + 2}>TOTAL WEIGHT: {weightText(bill.totalWeight)} MT</td>
@@ -105,7 +121,7 @@ function LrTable({ lines, bill, format }: { lines: BillLineRecord[]; bill: BillR
  * the Company Master — nothing is recalculated here. Each page is a
  * `[data-bill-sheet]` so Share can put each on its own PDF page.
  */
-export default function BillPrint({ bill, billingParty, lines, company, format, showBank }: BillPrintProps) {
+export default function BillPrint({ bill, billingParty, lines, charges, company, format, showBank }: BillPrintProps) {
   const companyName = company?.companyName || "";
   const address = [company?.address, company?.city, company?.pincode].filter(Boolean).join(", ");
   const jurisdictionCity = (company?.city || "").toUpperCase();
@@ -179,7 +195,7 @@ export default function BillPrint({ bill, billingParty, lines, company, format, 
                 <th>FROM</th>
                 <th>DESTINATION</th>
                 <th>CONSIGNOR</th>
-                <th>WEIGHT</th>
+                <th>{weightHeading(bill.weightBasis)}</th>
                 <th>{rateHeading(lines)}</th>
                 <th>FREIGHT</th>
               </tr>
@@ -196,10 +212,11 @@ export default function BillPrint({ bill, billingParty, lines, company, format, 
                   <td>{rupees(row.freight)}</td>
                 </tr>
               ))}
+              <ChargeRows charges={charges} lines={lines} colSpan={6} amount={rupees} />
             </tbody>
           </table>
         ) : (
-          <LrTable lines={lines} bill={bill} format={format} />
+          <LrTable lines={lines} bill={bill} format={format} charges={charges} />
         )}
 
         <div className={styles.totalsRow} data-keep="">
@@ -218,6 +235,7 @@ export default function BillPrint({ bill, billingParty, lines, company, format, 
           <table className={styles.totalsTable}>
             <tbody>
               <tr><td>TOTAL:</td><td>{rupees(bill.totalFreight)}</td></tr>
+              {charges.length > 0 ? <tr><td>EXTRA CHARGES:</td><td>{rupees(chargesTotal(charges))}</td></tr> : null}
               <tr><td>GST&nbsp; :</td><td>By Party</td></tr>
               <tr><td>GRAND TOTAL :</td><td>{rupees(bill.grandTotal)}</td></tr>
             </tbody>

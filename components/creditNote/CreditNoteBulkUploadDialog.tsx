@@ -13,12 +13,9 @@ import {
   type CreditNoteUploadRow,
   type CreditNoteUploadRowError,
 } from "./creditNoteBulkUpload";
-import {
-  createCreditNote,
-  generateCreditNoteNumber,
-} from "@/components/services/creditNote.service";
-import { rollbackUploadBatch } from "@/components/services/uploadRollback.service";
-import { getBillingParties, getBillingParty } from "@/components/services/billingParty.service";
+import { importUpload } from "@/components/services/uploadBatch.service";
+import { computeGstAmount } from "@/lib/gstOptions";
+import { getBillingParties } from "@/components/services/billingParty.service";
 
 interface CreditNoteBulkUploadDialogProps {
   open: boolean;
@@ -75,39 +72,28 @@ export default function CreditNoteBulkUploadDialog({
   async function handleImport() {
     if (rows.length === 0) return;
 
-    const createdIds: number[] = [];
-
     try {
       setImporting(true);
 
-      // Sequential, not Promise.all: `generateCreditNoteNumber()` counts
-      // each Billing Party's own existing Credit Notes to derive the next
-      // number, so two rows for the same Billing Party only stay
-      // collision-free if each row's create is awaited before the next
-      // row's number is generated — exactly like createCustomer()'s own
-      // count()-based code generator in the Customer Master upload.
-      for (const row of rows) {
-        const billingParty = await getBillingParty(row.values.billingPartyId);
-        const creditNoteNumber = await generateCreditNoteNumber(billingParty);
-        const created = await createCreditNote({ ...row.values, creditNoteNumber });
-        createdIds.push(created.id);
-      }
+      // Saved in one step: all rows or none (migration 138).
+      // The database gives each note its number, per Billing Party.
+      const count = await importUpload("credit_notes", fileName, rows.map(({ values }) => ({
+        note_date: values.noteDate,
+        billing_party_id: values.billingPartyId,
+        amount: values.amount,
+        deduction: values.deduction,
+        gst_percentage: values.gstPercentage,
+        gst_amount: computeGstAmount(values.amount, values.gstPercentage),
+        remarks: values.remarks,
+      })));
 
-      toast.success(`${rows.length} credit note${rows.length === 1 ? "" : "s"} imported successfully.`);
+      toast.success(`${count} ${count === 1 ? "credit note" : "credit notes"} imported successfully.`);
       resetState();
       onOpenChange(false);
       await onImported();
     } catch (error) {
       console.error(error);
-
-      // All-or-nothing: roll back every Credit Note created so far in
-      // this batch, the same compensating-rollback pattern already used
-      // by the Customer Master and Billing bulk uploads.
-      await rollbackUploadBatch("credit_notes", createdIds).catch((rollbackError) =>
-        console.error(rollbackError)
-      );
-
-      toast.error(getUserFacingError(error, "Import failed partway through and was rolled back. No credit notes were added. Please try again."));
+      toast.error(getUserFacingError(error, "Import failed. Nothing was saved. Please try again."));
     } finally {
       setImporting(false);
     }

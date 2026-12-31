@@ -339,6 +339,7 @@ export default function ShareBillDialog({ open, onOpenChange, billId, initialCho
                 bill={detail.bill}
                 billingParty={detail.billingParty}
                 lines={detail.lines}
+                charges={detail.charges}
                 company={company}
                 format={choice.format}
                 showBank={choice.showBank}

@@ -13,11 +13,14 @@ import type { BillingPartyRecord } from "@/components/services/billingParty.serv
 import { getCompany } from "@/components/services/company.service";
 import { getLRs, type LRRecord } from "@/components/services/lr.service";
 import { getPods, type PodRecord } from "@/components/services/pod.service";
-import { computeBillingLine } from "@/lib/calculations/billingCalculations";
+import { computeBillingLine, type WeightBasis } from "@/lib/calculations/billingCalculations";
 import { amountInWords } from "@/lib/numberToWords";
 import { formatNextDocumentNumber } from "@/lib/permissions";
 import { validateBill, type Bill } from "./billing.schema";
 import type { BillLineInput } from "@/components/services/billing.service";
+import BillChargesEditor from "./BillChargesEditor";
+import { chargesTotal, newChargeDraft, readChargeDrafts, type BillCharge, type BillChargeDraft } from "./billCharges";
+import BillOptionsStep, { WEIGHT_BASIS_LABEL } from "./BillOptionsStep";
 
 interface BillDialogProps {
   open: boolean;
@@ -26,7 +29,7 @@ interface BillDialogProps {
   /** `values.billNumber` is left empty — the caller generates it from
    * Company Master's Invoice numbering settings, exactly like LR Number
    * is generated in LRListPage.tsx, only after this dialog's data is valid. */
-  onSubmit: (values: Bill, lines: BillLineInput[]) => void | Promise<void>;
+  onSubmit: (values: Bill, lines: BillLineInput[], charges: BillCharge[]) => void | Promise<void>;
 }
 
 interface SelectableRow {
@@ -42,13 +45,19 @@ function formatMoney(value: number): string {
 }
 
 /**
- * Create-Bill screen: pick a Billing Party (auto-fills PO Number), a Bill
+ * Create-Bill, two screens: first the bill options (BillOptionsStep: which
+ * weight to bill on), then pick a Billing Party (auto-fills PO Number), a Bill
  * Date, then select from the currently unbilled LRs. Weight/Rate/Freight
  * per LR are computed by `billingCalculations.ts` using ONLY Bill Rate
  * data (+ POD Unloading Weight where applicable) — this dialog never
  * reads or displays any Lorry Hire field.
  */
 export default function BillDialog({ open, onOpenChange, loading = false, onSubmit }: BillDialogProps) {
+  const [step, setStep] = useState<"options" | "bill">("options");
+  const [weightBasis, setWeightBasis] = useState<WeightBasis | null>(null);
+  const [addCharges, setAddCharges] = useState(false);
+  const [chargeDrafts, setChargeDrafts] = useState<BillChargeDraft[]>([]);
+
   const [billingParty, setBillingParty] = useState<BillingPartyRecord | null>(null);
   const [poNumber, setPoNumber] = useState("");
   const [billDate, setBillDate] = useState("");
@@ -66,6 +75,10 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   useEffect(() => {
     if (!open) return;
 
+    setStep("options");
+    setWeightBasis(null);
+    setAddCharges(false);
+    setChargeDrafts([]);
     setBillingParty(null);
     setPoNumber("");
     setBillDate("");
@@ -106,7 +119,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
 
   /** Every currently-unbilled LR of the selected Billing Party (all of them
    * until one is selected), with its billable Weight/Rate/Freight
-   * (or `ready: false` for a "Per Ton (Unloading)" LR with no POD yet).
+   * (or `ready: false` when billing on unloading weight and there is no POD yet).
    * Older LRs have no `billingPartyId`, so they match on the exact name. */
   const selectableRows: SelectableRow[] = useMemo(() => {
     const partyName = billingParty?.name.trim().toUpperCase() ?? "";
@@ -120,21 +133,22 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       )
       .map((lr) => {
         const pod = pods.find((record) => record.lrNumber === lr.lrNumber);
-        const line = computeBillingLine(lr, pod);
+        const line = computeBillingLine(lr, pod, weightBasis ?? undefined);
         return { lr, ...line };
       });
-  }, [lrs, pods, billingParty]);
+  }, [lrs, pods, billingParty, weightBasis]);
 
   const selectedRows = useMemo(
-    () => selectableRows.filter((row) => selectedLrIds.has(String(row.lr.id))),
+    () => selectableRows.filter((row) => row.ready && selectedLrIds.has(String(row.lr.id))),
     [selectableRows, selectedLrIds]
   );
 
   const totals = useMemo(() => {
     const totalWeight = selectedRows.reduce((sum, row) => sum + row.weight, 0);
     const totalFreight = selectedRows.reduce((sum, row) => sum + row.freight, 0);
-    return { totalWeight, totalFreight, grandTotal: totalFreight };
-  }, [selectedRows]);
+    const totalCharges = addCharges ? chargesTotal(chargeDrafts) : 0;
+    return { totalWeight, totalFreight, totalCharges, grandTotal: totalFreight + totalCharges };
+  }, [selectedRows, addCharges, chargeDrafts]);
 
   function handleBillingPartySelect(record: BillingPartyRecord) {
     setBillingParty(record);
@@ -164,13 +178,15 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   }
 
   function handleSave() {
-    const lrIds = Array.from(selectedLrIds);
+    const lrIds = selectedRows.map((row) => String(row.lr.id));
 
     const values: Bill = {
       billNumber: "",
       billDate,
       billingPartyId: billingParty?.id ?? 0,
       poNumber,
+      // A guaranteed weight is neither, so such a bill keeps the plain heading.
+      weightBasis: selectedRows.some((row) => row.lr.billRateType === "Guaranteed Weight") ? null : weightBasis,
       lrIds,
     };
 
@@ -178,6 +194,12 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
 
     if (Object.keys(fieldErrors).length > 0) {
       setFormError(Object.values(fieldErrors)[0] ?? "Please fix the highlighted fields.");
+      return;
+    }
+
+    const { charges, error: chargesError } = readChargeDrafts(addCharges ? chargeDrafts : [], lrIds);
+    if (chargesError) {
+      setFormError(chargesError);
       return;
     }
 
@@ -190,7 +212,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       freight: row.freight,
     }));
 
-    onSubmit(values, lines);
+    onSubmit(values, lines, charges);
   }
 
   function handleCancel() {
@@ -225,7 +247,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     { key: "billRateType", header: "Bill Rate Type", render: (row) => row.lr.billRateType },
     {
       key: "weight",
-      header: "Weight",
+      header: weightBasis ? WEIGHT_BASIS_LABEL[weightBasis] : "Weight",
       align: "right",
       render: (row) => (row.ready ? row.weight.toFixed(2) : "—"),
     },
@@ -248,6 +270,23 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     },
   ];
 
+  if (step === "options") {
+    return (
+      <BillOptionsStep
+        open={open}
+        onOpenChange={onOpenChange}
+        weightBasis={weightBasis}
+        onWeightBasisChange={setWeightBasis}
+        addCharges={addCharges}
+        onAddChargesChange={(value) => {
+          setAddCharges(value);
+          if (value && chargeDrafts.length === 0) setChargeDrafts([newChargeDraft()]);
+        }}
+        onNext={() => setStep("bill")}
+      />
+    );
+  }
+
   return (
     <>
       <FormDialog
@@ -266,6 +305,14 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
               disabled={loading}
             >
               Cancel
+            </Button>
+
+            <Button
+              variant="outline"
+              onClick={() => setStep("options")}
+              disabled={loading}
+            >
+              Back
             </Button>
 
             <Button
@@ -342,6 +389,12 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
               {billingParty ? `Unbilled LRs of ${billingParty.name}` : "Unbilled LRs"}
             </h3>
 
+            {weightBasis === "unloading" && (
+              <p className="text-sm text-muted-foreground">
+                LRs marked &ldquo;Pending POD&rdquo; have no unloading weight yet. Enter the POD first to bill them.
+              </p>
+            )}
+
             <DataTable
               columns={columns}
               data={selectableRows}
@@ -355,25 +408,40 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 rounded-xl border bg-card p-6 shadow-sm sm:grid-cols-2 xl:grid-cols-4">
+          {addCharges && (
+            <BillChargesEditor
+              drafts={chargeDrafts}
+              onChange={setChargeDrafts}
+              lrs={selectedRows.map((row) => ({ id: String(row.lr.id), lrNumber: row.lr.lrNumber }))}
+              disabled={loading}
+            />
+          )}
+
+          <div className={`grid grid-cols-1 gap-4 rounded-xl border bg-card p-6 shadow-sm sm:grid-cols-2 ${addCharges ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
             <div>
               <p className="text-xs text-muted-foreground">Number of LRs</p>
               <p className="text-lg font-semibold">{selectedRows.length}</p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Total Weight</p>
+              <p className="text-xs text-muted-foreground">Total {weightBasis ? WEIGHT_BASIS_LABEL[weightBasis] : "Weight"}</p>
               <p className="text-lg font-semibold">{totals.totalWeight.toFixed(2)} MT</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Total Freight</p>
               <p className="text-lg font-semibold">₹ {formatMoney(totals.totalFreight)}</p>
             </div>
+            {addCharges && (
+              <div>
+                <p className="text-xs text-muted-foreground">Extra Charges</p>
+                <p className="text-lg font-semibold">₹ {formatMoney(totals.totalCharges)}</p>
+              </div>
+            )}
             <div>
               <p className="text-xs text-muted-foreground">Grand Total</p>
               <p className="text-lg font-semibold">₹ {formatMoney(totals.grandTotal)}</p>
             </div>
             {selectedRows.length > 0 && (
-              <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-4">
+              <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-full">
                 {amountInWords(totals.grandTotal)}
               </p>
             )}
