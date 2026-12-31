@@ -11,7 +11,7 @@ import FormDatePicker from "@/components/ui/FormDatePicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import BlankableNumberInput from "@/components/common/BlankableNumberInput";
-import LRLookup from "@/components/lookup/LRLookup";
+import { LRSearchBox } from "@/components/lookup/searchBoxes";
 import type { LRRecord } from "@/components/services/lr.service";
 import type { AsnRecord } from "@/components/services/asn.service";
 import {
@@ -154,7 +154,6 @@ export default function AsnDialog({
 }: AsnDialogProps) {
   const [values, setValues] = useState<Asn>(emptyState);
   const [errors, setErrors] = useState<FieldErrors<Asn>>({});
-  const [lookupOpen, setLookupOpen] = useState(false);
   const [lrFetched, setLrFetched] = useState(false);
   const [uploadingKind, setUploadingKind] = useState<AsnSlipKind | null>(null);
 
@@ -195,7 +194,6 @@ export default function AsnDialog({
   function handleSelectLR(lr: LRRecord) {
     setValues((current) => applyLrToAsn(current, lr));
     setLrFetched(true);
-    setLookupOpen(false);
   }
 
   function handleClearLR() {
@@ -326,22 +324,15 @@ export default function AsnDialog({
                 hint="Select an existing LR to auto-fill derived fields."
               >
                 <div className="flex gap-2">
-                  <Input
+                  <LRSearchBox
                     id="asn-lr-number"
-                    readOnly
-                    placeholder="Select LR"
+                    readOnly={readOnly}
+                    disabled={loading}
                     value={values.lrNumber}
+                    onSelect={handleSelectLR}
                   />
                   {!readOnly && (
                     <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setLookupOpen(true)}
-                        disabled={loading}
-                      >
-                        Search
-                      </Button>
                       {lrFetched && (
                         <Button
                           type="button"
@@ -536,12 +527,6 @@ export default function AsnDialog({
           </section>
         </div>
       </FormDialog>
-
-      <LRLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={handleSelectLR}
-      />
     </>
   );
 }

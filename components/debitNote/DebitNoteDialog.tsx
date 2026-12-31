@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import BlankableNumberInput from "@/components/common/BlankableNumberInput";
-import BillingPartyLookup from "@/components/lookup/BillingPartyLookup";
+import { BillingPartySearchBox } from "@/components/lookup/searchBoxes";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import type { DebitNoteRecord } from "@/components/services/debitNote.service";
 import { GST_PERCENTAGE_OPTIONS, computeGstAmount, formatGstOption } from "@/lib/gstOptions";
@@ -64,7 +64,6 @@ export default function DebitNoteDialog({
   onSubmit,
 }: DebitNoteDialogProps) {
   const [values, setValues] = useState<FormState>(emptyState);
-  const [lookupOpen, setLookupOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const readOnly = mode === "view";
@@ -179,24 +178,12 @@ export default function DebitNoteDialog({
             htmlFor="dn-billing-party"
             required
           >
-            <div className="flex gap-3">
-              <Input
-                id="dn-billing-party"
-                readOnly
-                placeholder="Select billing party"
-                value={values.billingPartyName}
-              />
-
-              {!readOnly && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setLookupOpen(true)}
-                >
-                  Search
-                </Button>
-              )}
-            </div>
+            <BillingPartySearchBox
+              id="dn-billing-party"
+              readOnly={readOnly}
+              value={values.billingPartyName}
+              onSelect={handleBillingPartySelect}
+            />
           </FormField>
 
           <FormDatePicker
@@ -269,12 +256,6 @@ export default function DebitNoteDialog({
           <p className="mt-4 text-sm font-medium text-destructive">{formError}</p>
         )}
       </FormDialog>
-
-      <BillingPartyLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={handleBillingPartySelect}
-      />
     </>
   );
 }

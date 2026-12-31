@@ -337,6 +337,210 @@
   gap: 8px;
 }
 
+/* ---------------- ON-SCREEN COPY (fitScreen) ----------------
+   Fits the space it is given, so a phone never scrolls sideways.
+   Screen media only and only inside .fitScreen: Print and the PDF
+   capture keep the A4 layout above. */
+
+@media screen {
+  .fitScreen {
+    container-type: inline-size;
+    max-width: 210mm;
+    margin: 0 auto;
+  }
+
+  .fitScreen .page {
+    width: 100%;
+  }
+
+  @container (max-width: 209mm) {
+    .fitScreen .page {
+      min-height: 0;
+      padding: 0 16px 16px;
+    }
+
+    .fitScreen .accentBar {
+      margin: 0 -16px;
+    }
+  }
+
+  @container (max-width: 620px) {
+    .fitScreen .page {
+      font-size: 13px;
+      border-radius: 12px;
+    }
+
+    .fitScreen .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .fitScreen .brand {
+      max-width: 100%;
+    }
+
+    .fitScreen .companyLine,
+    .fitScreen .closingSub {
+      font-size: 11.5px;
+    }
+
+    .fitScreen .titleBlock {
+      text-align: left;
+    }
+
+    .fitScreen .eyebrow,
+    .fitScreen .cardLabel,
+    .fitScreen .closingLabel {
+      font-size: 10.5px;
+    }
+
+    .fitScreen .periodPill {
+      font-size: 12px;
+    }
+
+    .fitScreen .partyRow {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .fitScreen .partyName {
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+
+    .fitScreen .partyDetails {
+      grid-template-columns: 60px minmax(0, 1fr);
+      font-size: 12.5px;
+    }
+
+    .fitScreen .partyDetails dd {
+      overflow-wrap: anywhere;
+    }
+
+    .fitScreen .closingCard {
+      order: -1;
+    }
+
+    .fitScreen .closingValue {
+      font-size: 24px;
+    }
+
+    .fitScreen .summaryGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .fitScreen .summaryValue {
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    /* Each entry becomes a two-line block:
+       particulars | amount
+       date        | balance */
+    .fitScreen .table,
+    .fitScreen .table tbody,
+    .fitScreen .table tfoot {
+      display: block;
+    }
+
+    .fitScreen .table thead,
+    .fitScreen .entryRow .reference,
+    .fitScreen .entryRow .muted {
+      display: none;
+    }
+
+    .fitScreen .table td {
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 13px;
+    }
+
+    .fitScreen .table tbody tr,
+    .fitScreen .table tfoot tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 3px 12px;
+      padding: 10px 12px;
+    }
+
+    .fitScreen .table tbody tr + tr {
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .fitScreen .table tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    .fitScreen .table tbody tr:nth-child(even) td,
+    .fitScreen .table tbody tr.balanceRow td {
+      background: none;
+    }
+
+    .fitScreen .table tbody tr.balanceRow {
+      background: #eff6ff;
+    }
+
+    .fitScreen .table tbody tr.balanceRow td:first-child {
+      display: none;
+    }
+
+    .fitScreen .table tbody tr.emptyRow {
+      display: block;
+      padding: 20px 12px;
+    }
+
+    .fitScreen .entryRow .particulars {
+      grid-area: 1 / 1;
+      overflow-wrap: anywhere;
+    }
+
+    .fitScreen .entryRow .debit,
+    .fitScreen .entryRow .credit {
+      grid-area: 1 / 2;
+      font-weight: 700;
+    }
+
+    .fitScreen .entryRow .entryDate {
+      grid-area: 2 / 1;
+      color: #64748b;
+      font-size: 12px;
+    }
+
+    .fitScreen .entryRow .balance {
+      grid-area: 2 / 2;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .fitScreen .table td[data-label]::before {
+      content: attr(data-label) " ";
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .fitScreen .table tfoot tr {
+      background: #f1f5f9;
+      border-top: 2px solid #14406b;
+    }
+
+    .fitScreen .table tfoot td:first-child {
+      grid-row: 1 / span 3;
+    }
+
+    .fitScreen .table tfoot td[data-label] {
+      grid-column: 2;
+    }
+
+    .fitScreen .footer {
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+    }
+  }
+}
+
 /* ---------------- PRINT ---------------- */
 
 @media print {

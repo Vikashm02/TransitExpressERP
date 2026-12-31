@@ -8,7 +8,7 @@ import FormDatePicker from "@/components/ui/FormDatePicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
-import BillingPartyLookup from "@/components/lookup/BillingPartyLookup";
+import { BillingPartySearchBox } from "@/components/lookup/searchBoxes";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import { getCompany } from "@/components/services/company.service";
 import { getLRs, type LRRecord } from "@/components/services/lr.service";
@@ -61,7 +61,6 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   const [billingParty, setBillingParty] = useState<BillingPartyRecord | null>(null);
   const [poNumber, setPoNumber] = useState("");
   const [billDate, setBillDate] = useState("");
-  const [lookupOpen, setLookupOpen] = useState(false);
 
   const [lrs, setLrs] = useState<LRRecord[]>([]);
   const [pods, setPods] = useState<PodRecord[]>([]);
@@ -331,22 +330,11 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
               htmlFor="bill-billing-party"
               required
             >
-              <div className="flex gap-3">
-                <Input
-                  id="bill-billing-party"
-                  readOnly
-                  placeholder="Select billing party"
-                  value={billingParty?.name ?? ""}
-                />
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setLookupOpen(true)}
-                >
-                  Search
-                </Button>
-              </div>
+              <BillingPartySearchBox
+                id="bill-billing-party"
+                value={billingParty?.name ?? ""}
+                onSelect={handleBillingPartySelect}
+              />
             </FormField>
 
             <FormField
@@ -452,12 +440,6 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
           )}
         </div>
       </FormDialog>
-
-      <BillingPartyLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={handleBillingPartySelect}
-      />
     </>
   );
 }

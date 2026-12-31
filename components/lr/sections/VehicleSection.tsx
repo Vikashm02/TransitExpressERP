@@ -10,8 +10,7 @@ import { Input } from "@/components/ui/input";
 
 import VehicleLookup from "@/components/lookup/VehicleLookup";
 import VehicleNumberInput from "@/components/lookup/VehicleNumberInput";
-import TransporterLookup from "@/components/lookup/TransporterLookup";
-import DriverLookup from "@/components/lookup/DriverLookup";
+import { DriverSearchBox, TransporterSearchBox } from "@/components/lookup/searchBoxes";
 import {
   getLrVehicleLookup,
   type LrVehicleLookupRow,
@@ -55,8 +54,6 @@ export default function VehicleSection({
   onChange,
 }: VehicleSectionProps) {
   const [vehicleLookupOpen, setVehicleLookupOpen] = useState(false);
-  const [transporterLookupOpen, setTransporterLookupOpen] = useState(false);
-  const [driverLookupOpen, setDriverLookupOpen] = useState(false);
   const [vehicles, setVehicles] = useState<LrVehicleLookupRow[]>([]);
   const [vehiclesLoading, setVehiclesLoading] = useState(false);
   const [newVehicleHint, setNewVehicleHint] = useState(false);
@@ -191,22 +188,12 @@ export default function VehicleSection({
             htmlFor="lr-transporter"
             helpText={lrFieldHelp.transporter}
           >
-            <div className="flex gap-3">
-              <Input
-                id="lr-transporter"
-                placeholder="Transporter Name"
-                value={lr.transporter}
-                onChange={(e) => update("transporter", e.target.value)}
-              />
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setTransporterLookupOpen(true)}
-              >
-                Search
-              </Button>
-            </div>
+            <TransporterSearchBox
+              id="lr-transporter"
+              value={lr.transporter}
+              onTextChange={(text) => update("transporter", text)}
+              onSelect={handleTransporterSelect}
+            />
           </FormField>
 
           <FormField
@@ -216,22 +203,12 @@ export default function VehicleSection({
             error={errors.driverName}
             helpText={lrFieldHelp.driverName}
           >
-            <div className="flex gap-3">
-              <Input
-                id="lr-driver-name"
-                placeholder="Driver Name"
-                value={lr.driverName}
-                onChange={(e) => update("driverName", e.target.value)}
-              />
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDriverLookupOpen(true)}
-              >
-                Search
-              </Button>
-            </div>
+            <DriverSearchBox
+              id="lr-driver-name"
+              value={lr.driverName}
+              onTextChange={(text) => update("driverName", text)}
+              onSelect={handleDriverSelect}
+            />
           </FormField>
 
           <FormField
@@ -284,18 +261,6 @@ export default function VehicleSection({
         onClose={() => setVehicleLookupOpen(false)}
         onSelect={applyVehicle}
         loadVehicles={getLrVehicleLookup}
-      />
-
-      <TransporterLookup
-        open={transporterLookupOpen}
-        onClose={() => setTransporterLookupOpen(false)}
-        onSelect={handleTransporterSelect}
-      />
-
-      <DriverLookup
-        open={driverLookupOpen}
-        onClose={() => setDriverLookupOpen(false)}
-        onSelect={handleDriverSelect}
       />
     </>
   );

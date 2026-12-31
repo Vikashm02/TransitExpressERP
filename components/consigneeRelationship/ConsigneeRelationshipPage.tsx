@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { ArrowLeft, MessageSquareText, Search } from "lucide-react";
+import { ArrowLeft, MessageSquareText } from "lucide-react";
 
 import PageHeader from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import CustomerLookup from "@/components/lookup/CustomerLookup";
+import { CustomerSearchBox } from "@/components/lookup/searchBoxes";
 import RelativeCreatedTime from "@/components/common/RelativeCreatedTime";
 import ConversationComposer from "./ConversationComposer";
 import ConversationEntry from "./ConversationEntry";
@@ -201,7 +202,7 @@ export default function ConsigneeRelationshipPage() {
           />
 
           <section className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <div className="flex flex-col justify-between gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-center">
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-foreground">
                   Recent activity
@@ -210,16 +211,11 @@ export default function ConsigneeRelationshipPage() {
                   Consignees with recorded conversations
                 </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setLookupOpen(true)}
-                className="shrink-0"
-              >
-                <Search className="mr-1.5 h-3.5 w-3.5" />
-                Find
-              </Button>
+              <CustomerSearchBox
+                className="sm:max-w-xs"
+                value=""
+                onSelect={handleCustomerSelect}
+              />
             </div>
 
             {summaryLoading ? (

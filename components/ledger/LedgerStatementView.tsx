@@ -14,6 +14,9 @@ interface LedgerStatementViewProps {
   address: string;
   email: string;
   contactNumber: string;
+  /** On-screen copy only: fits the available width, with a phone layout.
+   * Off (default) for the PDF capture, which must stay A4. */
+  fitScreen?: boolean;
 }
 
 function formatDate(value: string): string {
@@ -42,6 +45,7 @@ export default function LedgerStatementView({
   address,
   email,
   contactNumber,
+  fitScreen = false,
 }: LedgerStatementViewProps) {
   const companyAddressParts = [company?.address, company?.city, company?.state, company?.pincode].filter(
     Boolean
@@ -58,7 +62,7 @@ export default function LedgerStatementView({
     { label: "Total Credit", value: statement.totalCredit },
   ];
 
-  return (
+  const page = (
     <div className={styles.page}>
       <div className={styles.accentBar} />
 
@@ -146,17 +150,17 @@ export default function LedgerStatementView({
             </tr>
           ) : (
             statement.rows.map((row, index) => (
-              <tr key={index}>
-                <td>{formatDate(row.date)}</td>
+              <tr key={index} className={styles.entryRow}>
+                <td className={styles.entryDate}>{formatDate(row.date)}</td>
                 <td className={styles.particulars}>{row.particulars}</td>
                 <td className={styles.reference}>{row.reference}</td>
-                <td className={`${styles.right} ${row.debit > 0 ? styles.debit : styles.muted}`}>
+                <td data-label="Debit" className={`${styles.right} ${row.debit > 0 ? styles.debit : styles.muted}`}>
                   {row.debit > 0 ? money(row.debit) : "—"}
                 </td>
-                <td className={`${styles.right} ${row.credit > 0 ? styles.credit : styles.muted}`}>
+                <td data-label="Credit" className={`${styles.right} ${row.credit > 0 ? styles.credit : styles.muted}`}>
                   {row.credit > 0 ? money(row.credit) : "—"}
                 </td>
-                <td className={`${styles.right} ${styles.balance}`}>{money(row.runningBalance)}</td>
+                <td data-label="Balance" className={`${styles.right} ${styles.balance}`}>{money(row.runningBalance)}</td>
               </tr>
             ))
           )}
@@ -164,9 +168,9 @@ export default function LedgerStatementView({
         <tfoot>
           <tr>
             <td colSpan={3}>Total</td>
-            <td className={styles.right}>{money(statement.totalDebit)}</td>
-            <td className={styles.right}>{money(statement.totalCredit)}</td>
-            <td className={styles.right}>{money(statement.closingBalance)}</td>
+            <td data-label="Debit" className={styles.right}>{money(statement.totalDebit)}</td>
+            <td data-label="Credit" className={styles.right}>{money(statement.totalCredit)}</td>
+            <td data-label="Balance" className={styles.right}>{money(statement.closingBalance)}</td>
           </tr>
         </tfoot>
       </table>
@@ -180,4 +184,6 @@ export default function LedgerStatementView({
       </footer>
     </div>
   );
+
+  return fitScreen ? <div className={styles.fitScreen}>{page}</div> : page;
 }
