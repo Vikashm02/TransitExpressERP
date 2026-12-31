@@ -79,3 +79,32 @@ export function fullLedgerPeriod(
     toDate: row.lastDate > today ? row.lastDate : today,
   };
 }
+
+export type BalanceStatus = "due" | "settled" | "extra";
+
+export function balanceStatus(balance: number): BalanceStatus {
+  return balance > 0 ? "due" : balance < 0 ? "extra" : "settled";
+}
+
+/** Whole percent of the billed amount received; 100 only when nothing is due. */
+export function receivedPercent(row: { billed: number; received: number }): number {
+  if (row.billed <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.floor((toPaise(row.received) * 100) / toPaise(row.billed))));
+}
+
+/** `toReceive` adds only what parties owe; extra payments don't reduce it. */
+export function summarizeBalances(rows: { billed: number; received: number; balance: number }[]) {
+  const counts: Record<BalanceStatus, number> = { due: 0, settled: 0, extra: 0 };
+  let toReceive = 0;
+  let billed = 0;
+  let received = 0;
+
+  for (const row of rows) {
+    counts[balanceStatus(row.balance)] += 1;
+    if (row.balance > 0) toReceive += toPaise(row.balance);
+    billed += toPaise(row.billed);
+    received += toPaise(row.received);
+  }
+
+  return { counts, toReceive: toReceive / 100, billed: billed / 100, received: received / 100 };
+}

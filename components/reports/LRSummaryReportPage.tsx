@@ -7,12 +7,11 @@ import { Download, FileText, Share2 } from "lucide-react";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import FormField from "@/components/ui/FormField";
 import FormDatePicker from "@/components/ui/FormDatePicker";
 import StatCard from "@/components/ui/StatCard";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
-import BillingPartyLookup from "@/components/lookup/BillingPartyLookup";
+import { BillingPartySearchBox } from "@/components/lookup/searchBoxes";
 import LRSummaryPrintView from "./LRSummaryPrintView";
 import ReportExportDialog from "./ReportExportDialog";
 
@@ -27,7 +26,6 @@ import { renderElementToPdfFile, buildReportExcelFile, sanitizeFileNameSegment }
 
 export default function LRSummaryReportPage() {
   const [billingParty, setBillingParty] = useState<BillingPartyRecord | null>(null);
-  const [lookupOpen, setLookupOpen] = useState(false);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
@@ -131,16 +129,12 @@ export default function LRSummaryReportPage() {
             hint="Leave blank for All Billing Parties."
           >
             <div className="flex gap-3">
-              <Input
+              <BillingPartySearchBox
                 id="lr-summary-billing-party"
-                readOnly
                 placeholder="All Billing Parties"
                 value={billingParty?.name ?? ""}
+                onSelect={setBillingParty}
               />
-
-              <Button type="button" variant="outline" onClick={() => setLookupOpen(true)}>
-                Search
-              </Button>
 
               {billingParty && (
                 <Button type="button" variant="ghost" onClick={handleClearBillingParty}>
@@ -195,15 +189,6 @@ export default function LRSummaryReportPage() {
           </div>
         </>
       )}
-
-      <BillingPartyLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={(record) => {
-          setBillingParty(record);
-          setLookupOpen(false);
-        }}
-      />
 
       <ReportExportDialog
         open={exportDialog !== null}

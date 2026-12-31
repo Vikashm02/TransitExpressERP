@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { buildPartyBalances, fullLedgerPeriod } from "../lib/ledgerBalances.ts";
+import { balanceStatus, buildPartyBalances, fullLedgerPeriod, receivedPercent, summarizeBalances } from "../lib/ledgerBalances.ts";
 
 const parties = [
   { id: 1, name: "Beta" },
@@ -45,4 +45,24 @@ test("the page offers both ways and ignores answers that arrive late", () => {
   assert.match(page, /By List/);
   assert.match(page, /By Search/);
   assert.match(page, /request !== requestRef\.current/);
+});
+
+test("the summary counts each group and never nets extra payments off", () => {
+  assert.deepEqual(summarizeBalances(buildPartyBalances(parties, bills, notes)), {
+    counts: { due: 2, settled: 1, extra: 1 }, toReceive: 5500, billed: 6100.3, received: 650.3,
+  });
+  assert.equal(balanceStatus(0.01), "due");
+});
+
+test("received percent shows 100 only when the bill is fully paid", () => {
+  assert.equal(receivedPercent({ billed: 1000, received: 999.99 }), 99);
+  assert.equal(receivedPercent({ billed: 1000, received: 1000 }), 100);
+  assert.equal(receivedPercent({ billed: 1000, received: 1500 }), 100);
+  assert.equal(receivedPercent({ billed: 0, received: 50 }), 0);
+});
+
+test("only the on-screen ledger fits the phone; the PDF copy stays A4", () => {
+  const src = (p) => readFileSync(new URL("../components/ledger/" + p, import.meta.url), "utf8");
+  assert.match(src("LedgerPage.tsx"), /<LedgerStatementView[\s\S]*?fitScreen\s*\/>/);
+  assert.doesNotMatch(src("LedgerExportDialog.tsx"), /fitScreen/);
 });

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import FormField from "@/components/ui/FormField";
 import FormDatePicker from "@/components/ui/FormDatePicker";
-import BillingPartyLookup from "@/components/lookup/BillingPartyLookup";
+import { BillingPartySearchBox } from "@/components/lookup/searchBoxes";
 import LedgerPartyList from "./LedgerPartyList";
 import LedgerStatementView from "./LedgerStatementView";
 import LedgerExportDialog from "./LedgerExportDialog";
@@ -44,7 +44,6 @@ export default function LedgerPage() {
   const requestRef = useRef(0);
 
   const [billingParty, setBillingParty] = useState<BillingPartyRecord | null>(null);
-  const [lookupOpen, setLookupOpen] = useState(false);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
@@ -208,22 +207,11 @@ export default function LedgerPage() {
               htmlFor="ledger-billing-party"
               required
             >
-              <div className="flex gap-3">
-                <Input
-                  id="ledger-billing-party"
-                  readOnly
-                  placeholder="Select billing party"
-                  value={billingParty?.name ?? ""}
-                />
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setLookupOpen(true)}
-                >
-                  Search
-                </Button>
-              </div>
+              <BillingPartySearchBox
+                id="ledger-billing-party"
+                value={billingParty?.name ?? ""}
+                onSelect={handleBillingPartySelect}
+              />
             </FormField>
 
             <FormDatePicker
@@ -319,15 +307,10 @@ export default function LedgerPage() {
             address={address}
             email={email}
             contactNumber={contactNumber}
+            fitScreen
           />
         </div>
       )}
-
-      <BillingPartyLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={handleBillingPartySelect}
-      />
 
       <LedgerExportDialog
         open={exportDialog !== null}

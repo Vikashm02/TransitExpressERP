@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import BlankableNumberInput from "@/components/common/BlankableNumberInput";
-import LRLookup from "@/components/lookup/LRLookup";
+import { LRSearchBox } from "@/components/lookup/searchBoxes";
 import type { LRRecord } from "@/components/services/lr.service";
 import type { DeliveryChallanRecord } from "@/components/services/deliveryChallan.service";
 import { validateDeliveryChallan, type DeliveryChallan } from "./deliveryChallan.schema";
@@ -88,7 +88,6 @@ export default function DeliveryChallanDialog({
 }: DeliveryChallanDialogProps) {
   const [values, setValues] = useState<DeliveryChallan>(emptyState);
   const [errors, setErrors] = useState<FieldErrors<DeliveryChallan>>({});
-  const [lookupOpen, setLookupOpen] = useState(false);
   const [lrFetched, setLrFetched] = useState(false);
 
   const readOnly = mode === "view";
@@ -192,7 +191,6 @@ export default function DeliveryChallanDialog({
   function handleSelectLR(lr: LRRecord) {
     setValues((current) => applyLrSnapshot(current, lr));
     setLrFetched(true);
-    setLookupOpen(false);
   }
 
   function handleClearLR() {
@@ -269,22 +267,16 @@ export default function DeliveryChallanDialog({
                 hint={mode === "create" ? "Select an existing LR to auto-fill the challan." : undefined}
               >
                 <div className="flex gap-2">
-                  <Input
+                  <LRSearchBox
                     id="dc-lr-number"
-                    readOnly
-                    placeholder="Select LR"
+                    inlineList
+                    readOnly={mode !== "create"}
+                    disabled={loading}
                     value={values.lrNumber}
+                    onSelect={handleSelectLR}
                   />
                   {mode === "create" && (
                     <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setLookupOpen(true)}
-                        disabled={loading}
-                      >
-                        Search
-                      </Button>
                       {lrFetched && (
                         <Button
                           type="button"
@@ -512,12 +504,6 @@ export default function DeliveryChallanDialog({
           )}
         </div>
       </FormDialog>
-
-      <LRLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={handleSelectLR}
-      />
     </>
   );
 }

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import FormField from "@/components/ui/FormField";
 import FormSection from "@/components/ui/FormSection";
-import MaterialLookup, { type MaterialLookupItem } from "@/components/lookup/MaterialLookup";
+import { LrMaterialSearchBox } from "@/components/lookup/searchBoxes";
 import {
   getLrMaterialLookup,
   type LrMaterialLookupRow,
@@ -30,7 +30,6 @@ export default function MaterialSection({
   onChange,
   requireMaterialDescription = false,
 }: MaterialSectionProps) {
-  const [lookupOpen, setLookupOpen] = useState(false);
   const [materials, setMaterials] = useState<LrMaterialLookupRow[]>([]);
   const [recommendationSearch, setRecommendationSearch] = useState("");
 
@@ -66,7 +65,7 @@ export default function MaterialSection({
 
   // Selection changes only the material snapshot and package type. It never
   // rewrites a historical or staff-entered description.
-  function handleMaterialSelect(material: MaterialLookupItem) {
+  function handleMaterialSelect(material: LrMaterialLookupRow) {
     setRecommendationSearch("");
     onChange(selectLrMaterial(lr, material));
   }
@@ -85,18 +84,11 @@ export default function MaterialSection({
             error={errors.material}
             className="lg:col-span-2"
           >
-            <div className="flex gap-3">
-              <Input
-                id="lr-material"
-                readOnly
-                placeholder="Select material"
-                value={lr.material}
-                onClick={() => setLookupOpen(true)}
-              />
-              <Button type="button" variant="outline" onClick={() => setLookupOpen(true)}>
-                Search
-              </Button>
-            </div>
+            <LrMaterialSearchBox
+              id="lr-material"
+              value={lr.material}
+              onSelect={handleMaterialSelect}
+            />
           </FormField>
 
           <FormField label="Package Type" htmlFor="lr-package-type" required error={errors.packageType}>
@@ -166,13 +158,6 @@ export default function MaterialSection({
           </FormField>
         </div>
       </FormSection>
-
-      <MaterialLookup
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        onSelect={handleMaterialSelect}
-        loadMaterials={getLrMaterialLookup}
-      />
     </>
   );
 }
