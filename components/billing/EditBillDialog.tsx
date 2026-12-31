@@ -13,8 +13,11 @@ import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import { amountInWords } from "@/lib/numberToWords";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { STAFF_EDIT_WINDOW_EXPIRED_MESSAGE, isWithinEditWindow } from "@/lib/editWindow";
+import BillChargesEditor from "./BillChargesEditor";
+import { chargesTotal, newChargeDraft, readChargeDrafts, type BillChargeDraft } from "./billCharges";
 import {
   getBill,
+  saveBillCharges,
   updateBill,
   type BillDetail,
   type BillLineRecord,
@@ -33,8 +36,8 @@ function money(value: number): string {
 }
 
 /**
- * A generated Bill is a frozen financial document. Only `billDate` /
- * `poNumber` are editable here — Bill Number, Billing Party, and every
+ * A generated Bill is a frozen financial document. Only `billDate`,
+ * `poNumber` and the extra charges (detention, ...) are editable here — Bill Number, Billing Party, and every
  * `bill_lrs` line (weight/rate/freight) are loaded and displayed
  * read-only for context, and are never recalculated or sent to
  * `updateBill()`. No LR can be added or removed from an existing Bill.
@@ -45,6 +48,7 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [billDate, setBillDate] = useState("");
   const [poNumber, setPoNumber] = useState("");
+  const [chargeDrafts, setChargeDrafts] = useState<BillChargeDraft[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -53,13 +57,16 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
     setBillDate(bill.billDate);
     setPoNumber(bill.poNumber);
     setDetail(null);
+    setChargeDrafts([]);
 
     let cancelled = false;
     setLoadingDetail(true);
 
     getBill(bill.id)
       .then((data) => {
-        if (!cancelled) setDetail(data);
+        if (cancelled) return;
+        setDetail(data);
+        setChargeDrafts(data.charges.map((charge) => newChargeDraft(charge)));
       })
       .catch((error) => {
         console.error(error);
@@ -85,8 +92,17 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
       return;
     }
 
+    const { charges, error: chargesError } = readChargeDrafts(chargeDrafts, detail?.lines.map((line) => line.lrId) ?? []);
+    if (chargesError) {
+      toast.error(chargesError);
+      return;
+    }
+    // Only when the bill was fully loaded, so charges can never be wiped by accident.
+    const chargesChanged = detail !== null && JSON.stringify(charges) !== JSON.stringify(detail.charges);
+
     try {
       setSaving(true);
+      if (chargesChanged) await saveBillCharges(bill.id, charges);
       await updateBill(bill.id, { billDate, poNumber });
       toast.success(`Bill ${bill.billNumber} updated successfully.`);
       onOpenChange(false);
@@ -103,6 +119,10 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
     onOpenChange(false);
   }
 
+  // Until the bill has loaded, show what is saved.
+  const extraCharges = detail ? chargesTotal(chargeDrafts) : (bill?.grandTotal ?? 0) - (bill?.totalFreight ?? 0);
+  const grandTotal = (bill?.totalFreight ?? 0) + extraCharges;
+
   const columns: DataTableColumn<BillLineRecord>[] = [
     { key: "lrNumber", header: "LR No.", render: (row) => row.lr?.lrNumber ?? "" },
     { key: "consignee", header: "Consignee", render: (row) => row.lr?.consignee ?? "" },
@@ -116,7 +136,7 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
       open={open}
       onOpenChange={onOpenChange}
       title="Edit Bill"
-      description="A generated Bill is a frozen financial document — only the Bill Date and PO Number can be changed."
+      description="A generated Bill is a frozen financial document — only the Bill Date, PO Number and extra charges can be changed."
       size="lg"
       loading={saving}
       loadingText="Saving Bill..."
@@ -200,7 +220,16 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 rounded-xl border bg-card p-6 shadow-sm sm:grid-cols-2 xl:grid-cols-4">
+          {detail && (
+            <BillChargesEditor
+              drafts={chargeDrafts}
+              onChange={setChargeDrafts}
+              lrs={detail.lines.map((line) => ({ id: line.lrId, lrNumber: line.lr?.lrNumber ?? "LR" }))}
+              disabled={saving}
+            />
+          )}
+
+          <div className="grid grid-cols-1 gap-4 rounded-xl border bg-card p-6 shadow-sm sm:grid-cols-2 xl:grid-cols-5">
             <div>
               <p className="text-xs text-muted-foreground">Number of LRs</p>
               <p className="text-lg font-semibold">{bill.lrCount}</p>
@@ -214,12 +243,16 @@ export default function EditBillDialog({ open, onOpenChange, bill, onSaved }: Ed
               <p className="text-lg font-semibold">₹ {money(bill.totalFreight)}</p>
             </div>
             <div>
+              <p className="text-xs text-muted-foreground">Extra Charges</p>
+              <p className="text-lg font-semibold">₹ {money(extraCharges)}</p>
+            </div>
+            <div>
               <p className="text-xs text-muted-foreground">Grand Total</p>
-              <p className="text-lg font-semibold">₹ {money(bill.grandTotal)}</p>
+              <p className="text-lg font-semibold">₹ {money(grandTotal)}</p>
             </div>
 
-            <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-4">
-              {amountInWords(bill.grandTotal)}
+            <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-full">
+              {amountInWords(grandTotal)}
             </p>
           </div>
         </div>

@@ -13,12 +13,9 @@ import {
   type DebitNoteUploadRow,
   type DebitNoteUploadRowError,
 } from "./debitNoteBulkUpload";
-import {
-  createDebitNote,
-  generateDebitNoteNumber,
-} from "@/components/services/debitNote.service";
-import { rollbackUploadBatch } from "@/components/services/uploadRollback.service";
-import { getBillingParties, getBillingParty } from "@/components/services/billingParty.service";
+import { importUpload } from "@/components/services/uploadBatch.service";
+import { computeGstAmount } from "@/lib/gstOptions";
+import { getBillingParties } from "@/components/services/billingParty.service";
 
 interface DebitNoteBulkUploadDialogProps {
   open: boolean;
@@ -75,38 +72,27 @@ export default function DebitNoteBulkUploadDialog({
   async function handleImport() {
     if (rows.length === 0) return;
 
-    const createdIds: number[] = [];
-
     try {
       setImporting(true);
 
-      // Sequential, not Promise.all: `generateDebitNoteNumber()` counts
-      // each Billing Party's own existing Debit Notes to derive the next
-      // number, so two rows for the same Billing Party only stay
-      // collision-free if each row's create is awaited before the next
-      // row's number is generated — mirrors CreditNoteBulkUploadDialog.
-      for (const row of rows) {
-        const billingParty = await getBillingParty(row.values.billingPartyId);
-        const debitNoteNumber = await generateDebitNoteNumber(billingParty);
-        const created = await createDebitNote({ ...row.values, debitNoteNumber });
-        createdIds.push(created.id);
-      }
+      // Saved in one step: all rows or none (migration 138).
+      // The database gives each note its number, per Billing Party.
+      const count = await importUpload("debit_notes", fileName, rows.map(({ values }) => ({
+        note_date: values.noteDate,
+        billing_party_id: values.billingPartyId,
+        amount: values.amount,
+        gst_percentage: values.gstPercentage,
+        gst_amount: computeGstAmount(values.amount, values.gstPercentage),
+        remarks: values.remarks,
+      })));
 
-      toast.success(`${rows.length} debit note${rows.length === 1 ? "" : "s"} imported successfully.`);
+      toast.success(`${count} ${count === 1 ? "debit note" : "debit notes"} imported successfully.`);
       resetState();
       onOpenChange(false);
       await onImported();
     } catch (error) {
       console.error(error);
-
-      // All-or-nothing: roll back every Debit Note created so far in
-      // this batch, the same compensating-rollback pattern already used
-      // by the Credit Note, Customer Master, and Billing bulk uploads.
-      await rollbackUploadBatch("debit_notes", createdIds).catch((rollbackError) =>
-        console.error(rollbackError)
-      );
-
-      toast.error(getUserFacingError(error, "Import failed partway through and was rolled back. No debit notes were added. Please try again."));
+      toast.error(getUserFacingError(error, "Import failed. Nothing was saved. Please try again."));
     } finally {
       setImporting(false);
     }

@@ -87,8 +87,6 @@ export interface LorryExpenseUploadRow {
   values: LorryExpense;
   /** Bill Rate / Lorry Hire to save on the LR (update_lr_financials). */
   commercial: LRFinancialsCommercialPatch;
-  /** The LR's commercial fields before this upload, to restore on rollback. */
-  priorCommercial: LRFinancialsCommercialPatch;
 }
 
 export interface LorryExpenseUploadRowError {
@@ -245,7 +243,6 @@ export async function parseAndValidateLorryExpenseUpload(
     excelRow: number;
     values: LorryExpense;
     commercial: LRFinancialsCommercialPatch;
-    priorCommercial: LRFinancialsCommercialPatch;
     messages: string[];
     lrNumber: string;
   }
@@ -389,20 +386,11 @@ export async function parseAndValidateLorryExpenseUpload(
       advanceHireType: "Per Ton (Loading)",
     };
 
-    const priorCommercial: LRFinancialsCommercialPatch = {
-      billRate: Number(matchingLR?.billRate ?? 0),
-      billRateType: (matchingLR?.billRateType ?? "Fixed") as LRFinancialsCommercialPatch["billRateType"],
-      guaranteedWeight: Number(matchingLR?.guaranteedWeight ?? 0),
-      lorryHireRate: Number(matchingLR?.lorryHireRate ?? 0),
-      lorryHireType: (matchingLR?.lorryHireType ?? "Fixed") as LRFinancialsCommercialPatch["lorryHireType"],
-      lorryHireGuaranteedWeight: Number(matchingLR?.lorryHireGuaranteedWeight ?? 0),
-    };
-
     for (const message of Object.values(validateLorryExpense(candidate))) {
       if (message) messages.push(message);
     }
 
-    parsedRows.push({ excelRow: rowNumber, values: candidate, commercial, priorCommercial, messages, lrNumber });
+    parsedRows.push({ excelRow: rowNumber, values: candidate, commercial, messages, lrNumber });
   });
 
   // In-file duplicate LR numbers: every row sharing a non-blank LR number
@@ -428,7 +416,6 @@ export async function parseAndValidateLorryExpenseUpload(
           excelRow: row.excelRow,
           values: row.values,
           commercial: row.commercial,
-          priorCommercial: row.priorCommercial,
         }));
 
   return { rows, errors };

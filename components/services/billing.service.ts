@@ -1,6 +1,8 @@
 import { supabase } from "@/lib/supabase";
 import { fetchAllPages } from "@/lib/supabaseFetchAll";
 import type { Bill } from "@/components/billing/billing.schema";
+import type { BillCharge } from "@/components/billing/billCharges";
+import type { WeightBasis } from "@/lib/calculations/billingCalculations";
 import { getBillingParty, type BillingPartyRecord } from "./billingParty.service";
 import { getLRs, updateLR, type LRRecord } from "./lr.service";
 import { getPods } from "./pod.service";
@@ -8,6 +10,7 @@ import { discardUnlinedBill } from "./uploadRollback.service";
 
 const BILLS_TABLE = "bills";
 const BILL_LRS_TABLE = "bill_lrs";
+const BILL_CHARGES_TABLE = "bill_charges";
 
 export interface BillLineInput {
   /** `lrs.id` is `uuid` live (not `bigint`) — an LR primary-key string. */
@@ -33,6 +36,8 @@ export interface BillRecord {
   billingPartyId: number;
   billingPartyName: string;
   poNumber: string;
+  /** null = not recorded (bills made before this was asked, and uploads). */
+  weightBasis: WeightBasis | null;
   totalWeight: number;
   totalFreight: number;
   grandTotal: number;
@@ -44,6 +49,7 @@ export interface BillDetail {
   bill: BillRecord;
   billingParty: BillingPartyRecord | null;
   lines: BillLineRecord[];
+  charges: BillCharge[];
 }
 
 interface BillRow {
@@ -52,6 +58,7 @@ interface BillRow {
   bill_date: string;
   billing_party_id: number;
   po_number: string;
+  weight_basis?: WeightBasis | null;
   total_weight: number;
   total_freight: number;
   grand_total: number;
@@ -78,6 +85,7 @@ function fromRow(row: BillRow): BillRecord {
     billingPartyId: row.billing_party_id,
     billingPartyName,
     poNumber: row.po_number,
+    weightBasis: row.weight_basis ?? null,
     totalWeight: row.total_weight,
     totalFreight: row.total_freight,
     grandTotal: row.grand_total,
@@ -118,8 +126,9 @@ export async function getBill(id: number): Promise<BillDetail> {
 
   const bill = fromRow(billRow as unknown as BillRow);
 
-  const [linesResult, masterParty, lrs] = await Promise.all([
+  const [linesResult, chargesResult, masterParty, lrs] = await Promise.all([
     supabase.from(BILL_LRS_TABLE).select("*").eq("bill_id", id).order("id"),
+    supabase.from(BILL_CHARGES_TABLE).select("lr_id, description, amount").eq("bill_id", id).order("id"),
     getBillingParty(bill.billingPartyId).catch(() => null),
     getLRs(),
   ]);
@@ -139,6 +148,8 @@ export async function getBill(id: number): Promise<BillDetail> {
       : masterParty;
 
   if (linesResult.error) throw linesResult.error;
+  // Never show or print a bill with its charges silently missing.
+  if (chargesResult.error) throw chargesResult.error;
 
   // Every LR referenced by a Bill line is resolved live from `lr.service.ts`
   // here — never duplicated into `bill_lrs`, matching the same "resolve,
@@ -159,7 +170,13 @@ export async function getBill(id: number): Promise<BillDetail> {
     lr: lrById.get(row.lr_id as string) ?? null,
   }));
 
-  return { bill, billingParty, lines };
+  const charges: BillCharge[] = (chargesResult.data ?? []).map((row) => ({
+    lrId: (row.lr_id as string | null) ?? "",
+    description: row.description as string,
+    amount: Number(row.amount),
+  }));
+
+  return { bill, billingParty, lines, charges };
 }
 
 /* ==========================================================
@@ -190,6 +207,20 @@ export async function updateBill(id: number, values: BillUpdateInput): Promise<B
 }
 
 /* ==========================================================
+   EXTRA CHARGES (migration 139)
+   Replaces the bill's charges and its grand total in one step;
+   freight, weights, rates and LRs are never touched.
+========================================================== */
+
+export async function saveBillCharges(billId: number, charges: BillCharge[]): Promise<void> {
+  const { error } = await supabase.rpc("save_bill_charges", {
+    p_bill_id: billId,
+    p_charges: charges.map((charge) => ({ lr_id: charge.lrId || null, description: charge.description, amount: charge.amount })),
+  });
+  if (error) throw error;
+}
+
+/* ==========================================================
    CREATE BILL (Bill row + its LR lines)
 ========================================================== */
 
@@ -199,7 +230,7 @@ export async function updateBill(id: number, values: BillUpdateInput): Promise<B
  * row was created, the bill row is deleted again as a best-effort
  * compensating rollback — a Bill with zero LR lines must never persist.
  */
-export async function createBill(values: Bill, lines: BillLineInput[]): Promise<BillRecord> {
+export async function createBill(values: Bill, lines: BillLineInput[], charges: BillCharge[] = []): Promise<BillRecord> {
   const totalWeight = lines.reduce((sum, line) => sum + line.weight, 0);
   const totalFreight = lines.reduce((sum, line) => sum + line.freight, 0);
 
@@ -210,6 +241,7 @@ export async function createBill(values: Bill, lines: BillLineInput[]): Promise<
       bill_date: values.billDate,
       billing_party_id: values.billingPartyId,
       po_number: values.poNumber,
+      weight_basis: values.weightBasis ?? null,
       total_weight: totalWeight,
       total_freight: totalFreight,
       // GST is payable by the Billing Party (reverse charge) — Grand
@@ -222,6 +254,16 @@ export async function createBill(values: Bill, lines: BillLineInput[]): Promise<
   if (billError) throw billError;
 
   const billId = billRow.id as number;
+
+  // Before the LR lines: if this fails, the bill (still without LRs) is removed.
+  if (charges.length > 0) {
+    try {
+      await saveBillCharges(billId, charges);
+    } catch (chargesError) {
+      await discardUnlinedBill(billId).catch((rollbackError) => console.error(rollbackError));
+      throw chargesError;
+    }
+  }
 
   const { error: linesError } = await supabase.from(BILL_LRS_TABLE).insert(
     lines.map((line) => ({

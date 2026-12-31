@@ -20,6 +20,7 @@ import {
   ReceiptIndianRupee,
   FileMinus2,
   FilePlus2,
+  FileUp,
   BookOpen,
   BarChart3,
   Settings,
@@ -125,6 +126,7 @@ const menuSections: MenuSection[] = [
     titleKey: "nav.section.administration",
     items: [
       { labelKey: "nav.settings", href: "/settings", icon: Settings, adminOnly: true },
+      { labelKey: "nav.uploads", href: "/uploads", icon: FileUp, adminOnly: true },
       { labelKey: "nav.staff", href: "/staff", icon: UserCog, adminOnly: true },
     ],
   },

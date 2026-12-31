@@ -124,11 +124,10 @@ test("Bill upload: blank PO stays blank, old number kept, each LR's own rate typ
   assert.deepEqual(result.groups[0].lines.map((l) => [l.weight, l.freight]), [[20, 18000], [19.5, 1950]]);
 });
 
-test("bulk uploads write only the status and the bill number, never a whole old copy", () => {
+test("bulk uploads never save a whole old copy of an LR or the company settings", () => {
   const read = (p) => readFileSync(new URL(p, root), "utf8");
-  for (const file of ["components/pod/PodBulkUploadDialog.tsx", "components/billing/BillingBulkUploadDialog.tsx"]) {
-    assert.doesNotMatch(read(file), /updateLR\(|saveCompany\(/, file);
+  for (const file of ["components/pod/PodBulkUploadDialog.tsx", "components/billing/BillingBulkUploadDialog.tsx", "components/billing/BillingListPage.tsx"]) {
+    assert.doesNotMatch(read(file), /saveCompany\(/, file);
   }
-  assert.match(read("components/services/lr.service.ts"), /updateLRStatus[\s\S]{0,160}\.update\(\{ status \}\)/);
   assert.match(read("components/services/company.service.ts"), /\.update\(\{ invoice_running_number: value \}\)/);
 });

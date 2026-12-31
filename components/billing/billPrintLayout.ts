@@ -132,6 +132,19 @@ export function rateHeading(lines: { weight: number; rate: number; freight: numb
   return kinds.size === 1 ? [...kinds][0] : "RATE";
 }
 
+/** Weight column heading: says which weight was billed, when the bill recorded it. */
+export function weightHeading(basis: "loading" | "unloading" | null | undefined): string {
+  if (basis === "loading") return "LOADING WEIGHT";
+  if (basis === "unloading") return "UNLOADING WEIGHT";
+  return "WEIGHT";
+}
+
+/** One printed row per extra charge: "LR 01234: Detention at Kodla, 3 days". */
+export function chargeRowText(description: string, lrNumber: string | undefined): string {
+  const lr = (lrNumber ?? "").replace(/^LR[\s-]*(?=\d)/i, "").trim();
+  return lr ? `LR ${lr}: ${description}` : description;
+}
+
 /** "30.03", or "33.515" when the third decimal is needed. */
 export function weightText(value: number): string {
   const n = Math.round((Number(value) || 0) * 1000) / 1000;

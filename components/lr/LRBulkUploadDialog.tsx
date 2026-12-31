@@ -8,7 +8,8 @@ import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 
 import { parseAndValidateLRUpload, type LRUploadRow, type LRUploadRowError } from "./lrBulkUpload";
-import { createHistoricalLrBulk, getLRs } from "@/components/services/lr.service";
+import { getLRs, historicalLrPayloads } from "@/components/services/lr.service";
+import { importUpload } from "@/components/services/uploadBatch.service";
 import { getCompany } from "@/components/services/company.service";
 import { getLrBillingPartyLookup } from "@/components/services/billingParty.service";
 import { getLrCustomerLookup } from "@/components/services/customer.service";
@@ -130,14 +131,11 @@ export default function LRBulkUploadDialog({
     try {
       setImporting(true);
 
-      // One atomic RPC for the entire batch (migration 070).
-      // No sequential createLR(); no rollbackUploadBatch compensation.
-      const result = await createHistoricalLrBulk(
-        rows.map((row) => ({ excelRow: row.excelRow, values: row.values })),
-      );
+      // Saved in one step: all rows or none (migration 138).
+      const count = await importUpload("lr", fileName, historicalLrPayloads(rows));
 
       toast.success(
-        `${result.count} LR${result.count === 1 ? "" : "s"} imported successfully.`,
+        `${count} LR${count === 1 ? "" : "s"} imported successfully.`,
       );
       resetState();
       onOpenChange(false);

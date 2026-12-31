@@ -16,8 +16,7 @@ test("Financials template covers rates and every Financials field", () => {
     "Diesel Advance", "Detention Charges", "Broker Name", "Beneficiary Name", "ST Chalan", "TDS %", "Other Deduction",
     "Final Amount Paid", "Balance Paid On", "Expense Status", "Remarks"]) assert.ok(h.includes(col), col);
   const dialog = read("components/lorryExpense/LorryExpenseBulkUploadDialog.tsx");
-  assert.ok(dialog.indexOf("updateLRFinancials(row.values.lrId, row.commercial)") < dialog.indexOf("createLorryExpense(row.values)"));
-  assert.match(dialog, /updateLRFinancials\(row\.values\.lrId, row\.priorCommercial\)/);
+  assert.match(dialog, /bill_rate: commercial\.billRate,[\s\S]*expense: lorryExpenseToRow\(values\)/);
 });
 
 test("Bill template has Bill Number; old numbers kept, running number moves past them", async () => {
