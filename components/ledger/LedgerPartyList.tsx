@@ -9,6 +9,8 @@ import { partyColor, partyInitials } from "@/lib/partyAvatar";
 import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { cn } from "@/lib/utils";
 import { getLedgerPartyBalances } from "@/components/services/ledger.service";
+import LedgerListDownload from "./LedgerListDownload";
+import { STATUS_LABEL } from "./ledgerListExport";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import {
   balanceStatus,
@@ -23,19 +25,19 @@ type Filter = "all" | BalanceStatus;
 
 const STATUS: Record<BalanceStatus, { label: string; amount: string; badge: string; bar: string }> = {
   due: {
-    label: "To receive",
+    label: STATUS_LABEL.due,
     amount: "text-rose-700 dark:text-rose-300",
     badge: "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
     bar: "bg-emerald-500",
   },
   settled: {
-    label: "No balance",
+    label: STATUS_LABEL.settled,
     amount: "text-muted-foreground",
     badge: "bg-muted text-muted-foreground",
     bar: "bg-emerald-500",
   },
   extra: {
-    label: "Extra paid",
+    label: STATUS_LABEL.extra,
     amount: "text-emerald-700 dark:text-emerald-300",
     badge: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
     bar: "bg-emerald-500",
@@ -198,8 +200,20 @@ export default function LedgerPartyList({ onSelect }: { onSelect: (row: Row) => 
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#14406b] via-[#1b578f] to-[#2583c4] p-5 text-white shadow-md">
         <IndianRupee aria-hidden className="absolute -right-4 -bottom-6 size-36 text-white/10" />
         <div className="relative">
-          <p className="text-xs font-semibold tracking-[0.1em] text-sky-100 uppercase">Total to receive</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl"><Money value={summary.toReceive} /></p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold tracking-[0.1em] text-sky-100 uppercase">Total to receive</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl"><Money value={summary.toReceive} /></p>
+            </div>
+            <LedgerListDownload
+              view={{
+                rows: visible,
+                filterLabel: filters.find(({ key }) => key === filter)?.label ?? "All",
+                summary,
+                partyCount: rows.length,
+              }}
+            />
+          </div>
           <p className="mt-0.5 text-sm text-sky-100">
             from {summary.counts.due} of {rows.length} parties
           </p>
