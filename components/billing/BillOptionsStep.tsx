@@ -4,6 +4,8 @@ import FormDialog from "@/components/ui/FormDialog";
 import { Button } from "@/components/ui/button";
 import type { WeightBasis } from "@/lib/calculations/billingCalculations";
 import { cn } from "@/lib/utils";
+import BillRateFields from "./BillRateFields";
+import { isBlankRateDraft, readRateDraft, type BillRateDraft } from "./billRates";
 
 export const WEIGHT_BASIS_LABEL: Record<WeightBasis, string> = {
   loading: "Loading Weight",
@@ -20,6 +22,9 @@ interface BillOptionsStepProps {
   onOpenChange: (open: boolean) => void;
   weightBasis: WeightBasis | null;
   onWeightBasisChange: (value: WeightBasis) => void;
+  /** Rate for every LR on the bill; blank = typed per LR on the next screen. */
+  rate: BillRateDraft;
+  onRateChange: (value: BillRateDraft) => void;
   addCharges: boolean;
   onAddChargesChange: (value: boolean) => void;
   onNext: () => void;
@@ -30,7 +35,9 @@ interface BillOptionsStepProps {
  * is preselected, so the weight is always a deliberate choice. Add further
  * per-bill questions here as new blocks.
  */
-export default function BillOptionsStep({ open, onOpenChange, weightBasis, onWeightBasisChange, addCharges, onAddChargesChange, onNext }: BillOptionsStepProps) {
+export default function BillOptionsStep({ open, onOpenChange, weightBasis, onWeightBasisChange, rate, onRateChange, addCharges, onAddChargesChange, onNext }: BillOptionsStepProps) {
+  const rateError = isBlankRateDraft(rate) ? null : readRateDraft(rate).error;
+
   return (
     <FormDialog
       open={open}
@@ -40,7 +47,7 @@ export default function BillOptionsStep({ open, onOpenChange, weightBasis, onWei
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={onNext} disabled={!weightBasis}>Next</Button>
+          <Button onClick={onNext} disabled={!weightBasis || rateError !== null}>Next</Button>
         </>
       }
     >
@@ -72,6 +79,18 @@ export default function BillOptionsStep({ open, onOpenChange, weightBasis, onWei
         <p className="mt-3 text-sm text-muted-foreground">
           Per-ton LRs are charged on this weight. Fixed-rate LRs keep their amount; only the weight shown changes.
         </p>
+      </fieldset>
+
+      <fieldset className="mt-6">
+        <legend className="mb-3 text-base font-medium">What is the bill rate?</legend>
+        <BillRateFields name="All LRs" value={rate} onChange={onRateChange} />
+        {rateError ? (
+          <p className="mt-2 text-sm font-medium text-destructive">{rateError}</p>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Used for every LR on this bill. You can change any LR on the next screen. Leave it blank if each LR has a different rate.
+          </p>
+        )}
       </fieldset>
 
       <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4">

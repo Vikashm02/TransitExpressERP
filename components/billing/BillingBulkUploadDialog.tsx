@@ -14,6 +14,7 @@ import {
   type BillingUploadGroup,
   type BillingUploadRowError,
 } from "./billingBulkUpload";
+import RateCheckDialog, { type RateWarning } from "./RateCheckDialog";
 import { getBills } from "@/components/services/billing.service";
 import { importUpload } from "@/components/services/uploadBatch.service";
 import { getCompany } from "@/components/services/company.service";
@@ -37,6 +38,8 @@ export default function BillingBulkUploadDialog({
   const [hasParsed, setHasParsed] = useState(false);
   const [groups, setGroups] = useState<BillingUploadGroup[]>([]);
   const [errors, setErrors] = useState<BillingUploadRowError[]>([]);
+  const [warnings, setWarnings] = useState<RateWarning[]>([]);
+  const [askRates, setAskRates] = useState(false);
   const [importing, setImporting] = useState(false);
 
   function resetState() {
@@ -44,6 +47,8 @@ export default function BillingBulkUploadDialog({
     setHasParsed(false);
     setGroups([]);
     setErrors([]);
+    setWarnings([]);
+    setAskRates(false);
   }
 
   function handleOpenChange(next: boolean) {
@@ -57,6 +62,7 @@ export default function BillingBulkUploadDialog({
     setHasParsed(false);
     setGroups([]);
     setErrors([]);
+    setWarnings([]);
 
     try {
       setParsing(true);
@@ -92,6 +98,7 @@ export default function BillingBulkUploadDialog({
       );
       setGroups(result.groups);
       setErrors(result.errors);
+      setWarnings(result.warnings ?? []);
       setHasParsed(true);
     } catch (error) {
       console.error(error);
@@ -174,7 +181,7 @@ export default function BillingBulkUploadDialog({
           </Button>
 
           <Button
-            onClick={handleImport}
+            onClick={() => (warnings.length > 0 ? setAskRates(true) : handleImport())}
             disabled={importing || parsing || groups.length === 0}
           >
             {importing
@@ -215,6 +222,7 @@ export default function BillingBulkUploadDialog({
 
         <p className="text-xs text-muted-foreground">
           Multiple rows sharing the same &quot;Bill Group&quot; value are combined into one Bill with multiple LRs.
+          Bill Rate Type, Bill Rate and Guaranteed Weight are optional: leave them blank to use the rate in Financials.
         </p>
 
         {parsing && (
@@ -244,6 +252,7 @@ export default function BillingBulkUploadDialog({
           <p className="text-sm font-medium text-success">
             {groups.length} bill{groups.length === 1 ? "" : "s"} ({lrCount} LR{lrCount === 1 ? "" : "s"}) passed
             validation and {groups.length === 1 ? "is" : "are"} ready to import.
+            {warnings.length > 0 && ` ${warnings.length} LR${warnings.length === 1 ? " has" : "s have"} a rate to check; you will be asked before the import.`}
           </p>
         )}
 
@@ -253,6 +262,16 @@ export default function BillingBulkUploadDialog({
           </p>
         )}
       </div>
+
+      <RateCheckDialog
+        open={askRates}
+        warnings={warnings}
+        onCancel={() => setAskRates(false)}
+        onProceed={() => {
+          setAskRates(false);
+          handleImport();
+        }}
+      />
     </FormDialog>
   );
 }

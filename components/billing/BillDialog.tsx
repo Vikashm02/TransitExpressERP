@@ -21,6 +21,9 @@ import type { BillLineInput } from "@/components/services/billing.service";
 import BillChargesEditor from "./BillChargesEditor";
 import { chargesTotal, newChargeDraft, readChargeDrafts, type BillCharge, type BillChargeDraft } from "./billCharges";
 import BillOptionsStep, { WEIGHT_BASIS_LABEL } from "./BillOptionsStep";
+import BillRateFields from "./BillRateFields";
+import RateCheckDialog, { type RateWarning } from "./RateCheckDialog";
+import { EMPTY_RATE_DRAFT, financialsMismatch, financialsRate, rateText, readRateDraft, type BillRate, type BillRateDraft } from "./billRates";
 
 interface BillDialogProps {
   open: boolean;
@@ -34,6 +37,11 @@ interface BillDialogProps {
 
 interface SelectableRow {
   lr: LRRecord;
+  /** What is typed for this LR (its own rate, else the bill's common one). */
+  draft: BillRateDraft;
+  /** The typed rate; null while it is blank or wrong. */
+  typed: BillRate | null;
+  rateError: string | null;
   weight: number;
   rate: number;
   freight: number;
@@ -46,15 +54,21 @@ function formatMoney(value: number): string {
 
 /**
  * Create-Bill, two screens: first the bill options (BillOptionsStep: which
- * weight to bill on), then pick a Billing Party (auto-fills PO Number), a Bill
+ * weight to bill on, and the bill rate), then pick a Billing Party (auto-fills PO Number), a Bill
  * Date, then select from the currently unbilled LRs. Weight/Rate/Freight
- * per LR are computed by `billingCalculations.ts` using ONLY Bill Rate
- * data (+ POD Unloading Weight where applicable) — this dialog never
- * reads or displays any Lorry Hire field.
+ * per LR are computed by `billingCalculations.ts` from the rate typed here
+ * (+ POD Unloading Weight where applicable). The Financials rate is shown for
+ * reference and compared on save, never used or changed (billRates.ts). This
+ * dialog never reads or displays any Lorry Hire field.
  */
 export default function BillDialog({ open, onOpenChange, loading = false, onSubmit }: BillDialogProps) {
   const [step, setStep] = useState<"options" | "bill">("options");
   const [weightBasis, setWeightBasis] = useState<WeightBasis | null>(null);
+  const [commonRate, setCommonRate] = useState<BillRateDraft>(EMPTY_RATE_DRAFT);
+  /** Rates typed for single LRs, by LR id. */
+  const [ownRates, setOwnRates] = useState<Record<string, BillRateDraft>>({});
+  /** Set while asking about rates that differ from Financials. */
+  const [pendingSave, setPendingSave] = useState<{ open: boolean; warnings: RateWarning[]; save: () => void } | null>(null);
   const [addCharges, setAddCharges] = useState(false);
   const [chargeDrafts, setChargeDrafts] = useState<BillChargeDraft[]>([]);
 
@@ -76,6 +90,9 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
 
     setStep("options");
     setWeightBasis(null);
+    setCommonRate(EMPTY_RATE_DRAFT);
+    setOwnRates({});
+    setPendingSave(null);
     setAddCharges(false);
     setChargeDrafts([]);
     setBillingParty(null);
@@ -132,10 +149,14 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       )
       .map((lr) => {
         const pod = pods.find((record) => record.lrNumber === lr.lrNumber);
-        const line = computeBillingLine(lr, pod, weightBasis ?? undefined);
-        return { lr, ...line };
+        const draft = ownRates[String(lr.id)] ?? commonRate;
+        const { rate: typed, error: rateError } = readRateDraft(draft);
+        // No rate yet: only the weight is known, and the freight stays 0.
+        const billed = typed ?? { billRateType: "Per Ton (Loading)" as const, billRate: 0, guaranteedWeight: 0 };
+        const line = computeBillingLine({ ...lr, ...billed }, pod, weightBasis ?? undefined);
+        return { lr, draft, typed, rateError, ...line };
       });
-  }, [lrs, pods, billingParty, weightBasis]);
+  }, [lrs, pods, billingParty, weightBasis, commonRate, ownRates]);
 
   const selectedRows = useMemo(
     () => selectableRows.filter((row) => row.ready && selectedLrIds.has(String(row.lr.id))),
@@ -176,6 +197,10 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     });
   }
 
+  function handleRateChange(row: SelectableRow, draft: BillRateDraft) {
+    setOwnRates((current) => ({ ...current, [String(row.lr.id)]: draft }));
+  }
+
   function handleSave() {
     const lrIds = selectedRows.map((row) => String(row.lr.id));
 
@@ -185,7 +210,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       billingPartyId: billingParty?.id ?? 0,
       poNumber,
       // A guaranteed weight is neither, so such a bill keeps the plain heading.
-      weightBasis: selectedRows.some((row) => row.lr.billRateType === "Guaranteed Weight") ? null : weightBasis,
+      weightBasis: selectedRows.some((row) => row.typed?.billRateType === "Guaranteed Weight") ? null : weightBasis,
       lrIds,
     };
 
@@ -193,6 +218,12 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
 
     if (Object.keys(fieldErrors).length > 0) {
       setFormError(Object.values(fieldErrors)[0] ?? "Please fix the highlighted fields.");
+      return;
+    }
+
+    const unrated = selectedRows.find((row) => !row.typed);
+    if (unrated) {
+      setFormError(`${unrated.lr.lrNumber}: ${unrated.rateError}`);
       return;
     }
 
@@ -210,6 +241,15 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       rate: row.rate,
       freight: row.freight,
     }));
+
+    const warnings = selectedRows.flatMap((row) => {
+      const text = row.typed && financialsMismatch(row.lr, row.typed);
+      return text ? [{ lrNumber: row.lr.lrNumber, text }] : [];
+    });
+    if (warnings.length > 0) {
+      setPendingSave({ open: true, warnings, save: () => onSubmit(values, lines, charges) });
+      return;
+    }
 
     onSubmit(values, lines, charges);
   }
@@ -235,7 +275,10 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     },
     { key: "lrNumber", header: "LR No.", render: (row) => row.lr.lrNumber },
     { key: "lrDate", header: "LR Date", render: (row) => row.lr.lrDate },
-    { key: "billingParty", header: "Billing Party", render: (row) => row.lr.customer || "—" },
+    // Every row is the chosen party's, so its name only takes space once it is chosen.
+    ...(billingParty
+      ? []
+      : [{ key: "billingParty", header: "Billing Party", render: (row: SelectableRow) => row.lr.customer || "—" }]),
     { key: "consignee", header: "Consignee", render: (row) => row.lr.consignee },
     {
       key: "route",
@@ -243,7 +286,14 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       render: (row) => `${row.lr.from || "—"} → ${row.lr.to || "—"}`,
     },
     { key: "vehicleNumber", header: "Vehicle", render: (row) => row.lr.vehicleNumber },
-    { key: "billRateType", header: "Bill Rate Type", render: (row) => row.lr.billRateType },
+    {
+      key: "financialsRate",
+      header: "Financials Rate",
+      render: (row) => {
+        const saved = financialsRate(row.lr);
+        return saved ? rateText(saved) : <span className="text-muted-foreground">Not added yet</span>;
+      },
+    },
     {
       key: "weight",
       header: weightBasis ? WEIGHT_BASIS_LABEL[weightBasis] : "Weight",
@@ -252,9 +302,19 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     },
     {
       key: "rate",
-      header: "Rate",
+      header: "Bill Rate",
       align: "right",
-      render: (row) => formatMoney(row.rate),
+      // Typed only for the ticked LRs; the others show what they would get.
+      render: (row) =>
+        row.ready && selectedLrIds.has(String(row.lr.id)) ? (
+          <BillRateFields
+            compact
+            name={row.lr.lrNumber}
+            value={row.draft}
+            onChange={(draft) => handleRateChange(row, draft)}
+            disabled={loading}
+          />
+        ) : row.typed ? rateText(row.typed) : "—",
     },
     {
       key: "freight",
@@ -262,7 +322,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       align: "right",
       render: (row) =>
         row.ready ? (
-          formatMoney(row.freight)
+          row.typed ? formatMoney(row.freight) : "—"
         ) : (
           <span className="text-xs font-medium text-warning">Pending POD</span>
         ),
@@ -276,6 +336,8 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
         onOpenChange={onOpenChange}
         weightBasis={weightBasis}
         onWeightBasisChange={setWeightBasis}
+        rate={commonRate}
+        onRateChange={setCommonRate}
         addCharges={addCharges}
         onAddChargesChange={(value) => {
           setAddCharges(value);
@@ -440,6 +502,16 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
           )}
         </div>
       </FormDialog>
+
+      <RateCheckDialog
+        open={pendingSave?.open ?? false}
+        warnings={pendingSave?.warnings ?? []}
+        onCancel={() => setPendingSave((current) => current && { ...current, open: false })}
+        onProceed={() => {
+          setPendingSave((current) => current && { ...current, open: false });
+          pendingSave?.save();
+        }}
+      />
     </>
   );
 }
