@@ -1,10 +1,9 @@
 import type { CSSProperties } from "react";
-import { format, isValid, parseISO } from "date-fns";
 
-import { balanceStatus, receivedPercent, type BalanceStatus } from "@/lib/ledgerBalances";
+import { balanceStatus, receivedPercent, type BalanceStatus, type PaymentLevel } from "@/lib/ledgerBalances";
 import { partyHexColor, partyInitials } from "@/lib/partyAvatar";
 import { fullMoney, shortMoney } from "@/lib/shortMoney";
-import { STATUS_LABEL, paginate, type LedgerListView } from "./ledgerListExport";
+import { STATUS_LABEL, dayText, lastPaymentLine, paginate, type LedgerListView } from "./ledgerListExport";
 
 /**
  * The Ledger's party list as A4 pages for the PDF: the look of
@@ -34,12 +33,15 @@ const PAGE: CSSProperties = {
 const FIRST_PAGE_CARDS = 9;
 const OTHER_PAGE_CARDS = 11;
 
-function entryText(date: string): string {
-  const parsed = parseISO(date);
-  return date && isValid(parsed) ? `Last entry ${format(parsed, "dd MMM yyyy")}` : "No bills yet";
-}
+const LEVEL_HEX: Record<PaymentLevel, CSSProperties> = {
+  late: { background: "#ffe4e6", color: "#9f1239" },
+  slow: { background: "#fef3c7", color: "#92400e" },
+  recent: { background: "#d1fae5", color: "#065f46" },
+  none: { background: "#f1f5f9", color: "#475569" },
+};
 
-function Card({ row, rank }: LedgerListView["rows"][number]) {
+function Card({ row, rank, today }: LedgerListView["rows"][number] & { today: string }) {
+  const payment = lastPaymentLine(row, today);
   const status = balanceStatus(row.balance);
   const percent = receivedPercent(row);
   const short = shortMoney(Math.abs(row.balance));
@@ -82,7 +84,14 @@ function Card({ row, rank }: LedgerListView["rows"][number]) {
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: name.length > 52 ? 12 : 14, lineHeight: "17px", fontWeight: 600 }}>{name}</div>
-            <div style={{ fontSize: 11, color: "#64748b" }}>{entryText(row.lastDate)}</div>
+            {payment ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 2, fontSize: 10.5, lineHeight: "16px", color: "#475569" }}>
+                <span style={{ ...LEVEL_HEX[payment.level], borderRadius: 8, padding: "0 7px", fontWeight: 600 }}>{payment.title}</span>
+                <span>{payment.detail}</span>
+              </div>
+            ) : (
+              <div style={{ fontSize: 11, color: "#64748b" }}>No bills yet</div>
+            )}
           </div>
           <div style={{ flexShrink: 0, textAlign: "right" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
@@ -103,7 +112,7 @@ function Card({ row, rank }: LedgerListView["rows"][number]) {
               <div style={{ width: `${percent}%`, height: 5, borderRadius: 3, background: "#10b981" }} />
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 2, fontSize: 10.5, lineHeight: "14px", color: "#64748b" }}>
-              <span>Billed {shortMoney(row.billed)}</span>
+              <span>Billed {shortMoney(row.billed)} · Last entry {dayText(row.lastDate)}</span>
               <span>Received {shortMoney(row.received)} ({percent}%)</span>
             </div>
           </>
@@ -116,11 +125,13 @@ function Card({ row, rank }: LedgerListView["rows"][number]) {
 interface LedgerListPdfProps {
   view: LedgerListView;
   companyName: string;
-  asOn: string;
+  /** "yyyy-MM-dd" */
+  today: string;
 }
 
 /** Every direct child is one A4 page. */
-export default function LedgerListPdf({ view, companyName, asOn }: LedgerListPdfProps) {
+export default function LedgerListPdf({ view, companyName, today }: LedgerListPdfProps) {
+  const asOn = dayText(today);
   const pages = paginate(view.rows, FIRST_PAGE_CARDS, OTHER_PAGE_CARDS);
   const { summary } = view;
 
@@ -165,7 +176,7 @@ export default function LedgerListPdf({ view, companyName, asOn }: LedgerListPdf
         </div>
       )}
 
-      {cards.map((card) => <Card key={card.row.party.id} {...card} />)}
+      {cards.map((card) => <Card key={card.row.party.id} {...card} today={today} />)}
 
       <div style={{ position: "absolute", left: 36, right: 36, bottom: 16, display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#64748b" }}>
         <span>{companyName ? `${companyName} · ` : ""}Ledger as on {asOn}</span>

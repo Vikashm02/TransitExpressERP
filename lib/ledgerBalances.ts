@@ -15,6 +15,10 @@ export interface PartyBalance<P> {
   /** First and last Bill / Credit Note date, "" when there are none. */
   firstDate: string;
   lastDate: string;
+  /** Date of the latest money received, "" when none was ever received. */
+  lastPaymentDate: string;
+  /** All money received on that date. */
+  lastPaymentAmount: number;
 }
 
 interface BillInput {
@@ -37,14 +41,21 @@ export function buildPartyBalances<P extends { id: number; name: string }>(
   bills: BillInput[],
   creditNotes: CreditNoteInput[]
 ): PartyBalance<P>[] {
-  const totals = new Map<number, { billed: number; received: number; first: string; last: string }>();
+  const totals = new Map<
+    number,
+    { billed: number; received: number; first: string; last: string; paidOn: string; paid: number }
+  >();
 
   function add(partyId: number, date: string, billed: number, received: number) {
-    const entry = totals.get(partyId) ?? { billed: 0, received: 0, first: date, last: date };
+    const entry = totals.get(partyId) ?? { billed: 0, received: 0, first: date, last: date, paidOn: "", paid: 0 };
     entry.billed += billed;
     entry.received += received;
     if (date < entry.first) entry.first = date;
     if (date > entry.last) entry.last = date;
+    if (received > 0 && date >= entry.paidOn) {
+      entry.paid = date === entry.paidOn ? entry.paid + received : received;
+      entry.paidOn = date;
+    }
     totals.set(partyId, entry);
   }
 
@@ -64,6 +75,8 @@ export function buildPartyBalances<P extends { id: number; name: string }>(
         balance: (billed - received) / 100,
         firstDate: entry?.first ?? "",
         lastDate: entry?.last ?? "",
+        lastPaymentDate: entry?.paidOn ?? "",
+        lastPaymentAmount: (entry?.paid ?? 0) / 100,
       };
     })
     .sort((a, b) => b.balance - a.balance || a.party.name.localeCompare(b.party.name));
@@ -84,6 +97,32 @@ export type BalanceStatus = "due" | "settled" | "extra";
 
 export function balanceStatus(balance: number): BalanceStatus {
   return balance > 0 ? "due" : balance < 0 ? "extra" : "settled";
+}
+
+/** Whole days from one "yyyy-MM-dd" date to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** "late" = over 60 days, "slow" = 31-60 days, "recent" = up to 30 days since
+ * the last payment, or since the first bill when it never paid. "none" =
+ * nothing to follow up: no money is due, or the first bill is still new. */
+export type PaymentLevel = "late" | "slow" | "recent" | "none";
+
+/** How long ago the party last paid; null when it has no bills or payments. */
+export function lastPaymentInfo(
+  row: { balance: number; firstDate: string; lastPaymentDate: string },
+  today: string
+): { days: number | null; ago: string; level: PaymentLevel } | null {
+  if (!row.firstDate) return null;
+
+  const days = row.lastPaymentDate ? daysBetween(row.lastPaymentDate, today) : null;
+  const since = days ?? daysBetween(row.firstDate, today);
+  const ago = since < 0 ? "" : since === 0 ? "today" : since === 1 ? "yesterday" : `${since} days ago`;
+  const due = balanceStatus(row.balance) === "due";
+  const level = !due ? "none" : since > 60 ? "late" : since > 30 ? "slow" : days === null ? "none" : "recent";
+
+  return { days, ago, level };
 }
 
 /** Whole percent of the billed amount received; 100 only when nothing is due. */

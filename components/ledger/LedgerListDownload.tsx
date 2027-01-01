@@ -28,8 +28,7 @@ export default function LedgerListDownload({ view }: { view: LedgerListView }) {
   const [busy, setBusy] = useState<Kind | null>(null);
   const [companyName, setCompanyName] = useState("");
   const pagesRef = useRef<HTMLDivElement>(null);
-  const today = new Date();
-  const asOn = format(today, "dd MMM yyyy");
+  const today = format(new Date(), "yyyy-MM-dd");
 
   function handleOpenChange(next: boolean) {
     if (busy) return;
@@ -43,17 +42,16 @@ export default function LedgerListDownload({ view }: { view: LedgerListView }) {
   async function handleDownload(kind: Kind) {
     try {
       setBusy(kind);
-      const day = format(today, "yyyy-MM-dd");
 
       if (kind === "pdf") {
         const pages = Array.from(pagesRef.current?.querySelectorAll<HTMLElement>("[data-pdf-page]") ?? []);
         if (pages.length === 0) throw new Error("The PDF pages are not ready.");
-        const file = await renderPagesToPdfFile(pages, ledgerListFileName(view.filterLabel, day, "pdf"));
+        const file = await renderPagesToPdfFile(pages, ledgerListFileName(view.filterLabel, today, "pdf"));
         // The Android app cannot save a browser download; it opens its own chooser.
         if (!(await sharePdfNatively(file, { title: "Ledger" }))) downloadFile(file);
       } else {
-        const buffer = await buildLedgerListWorkbook(view, companyName, asOn);
-        const file = new File([buffer], ledgerListFileName(view.filterLabel, day, "xlsx"), { type: XLSX_TYPE });
+        const buffer = await buildLedgerListWorkbook(view, companyName, today);
+        const file = new File([buffer], ledgerListFileName(view.filterLabel, today, "xlsx"), { type: XLSX_TYPE });
         if (!(await shareFileNatively(file, { title: "Ledger" }))) downloadFile(file);
       }
       setOpen(false);
@@ -106,7 +104,7 @@ export default function LedgerListDownload({ view }: { view: LedgerListView }) {
       {open &&
         createPortal(
           <div aria-hidden style={{ position: "fixed", top: 0, left: "-10000px", zIndex: -1 }} ref={pagesRef}>
-            <LedgerListPdf view={view} companyName={companyName} asOn={asOn} />
+            <LedgerListPdf view={view} companyName={companyName} today={today} />
           </div>,
           document.body
         )}

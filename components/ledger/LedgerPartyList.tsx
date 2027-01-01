@@ -10,7 +10,7 @@ import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { cn } from "@/lib/utils";
 import { getLedgerPartyBalances } from "@/components/services/ledger.service";
 import LedgerListDownload from "./LedgerListDownload";
-import { STATUS_LABEL } from "./ledgerListExport";
+import { STATUS_LABEL, lastPaymentLine } from "./ledgerListExport";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import {
   balanceStatus,
@@ -18,6 +18,7 @@ import {
   summarizeBalances,
   type BalanceStatus,
   type PartyBalance,
+  type PaymentLevel,
 } from "@/lib/ledgerBalances";
 
 type Row = PartyBalance<BillingPartyRecord>;
@@ -44,6 +45,19 @@ const STATUS: Record<BalanceStatus, { label: string; amount: string; badge: stri
   },
 };
 
+const PAYMENT: Record<PaymentLevel, string> = {
+  late: "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
+  slow: "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200",
+  recent: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  none: "bg-muted text-muted-foreground",
+};
+
+const PAYMENT_KEY = [
+  ["bg-emerald-500", "within 30 days"],
+  ["bg-amber-500", "31 to 60 days"],
+  ["bg-rose-500", "over 60 days"],
+] as const;
+
 /** Short amount (Cr / Lakhs); pointing at it shows the exact figure, as does the opened ledger. */
 function Money({ value }: { value: number }) {
   return <span title={fullMoney(value)}>{shortMoney(value)}</span>;
@@ -58,7 +72,8 @@ function lastEntryText(date: string): string {
   }
 }
 
-function PartyRow({ row, rank, onSelect }: { row: Row; rank: number; onSelect: (row: Row) => void }) {
+function PartyRow({ row, rank, today, onSelect }: { row: Row; rank: number; today: string; onSelect: (row: Row) => void }) {
+  const payment = lastPaymentLine(row, today);
   const status = balanceStatus(row.balance);
   const style = STATUS[status];
   const percent = receivedPercent(row);
@@ -89,7 +104,13 @@ function PartyRow({ row, rank, onSelect }: { row: Row; rank: number; onSelect: (
           <span className="block text-sm font-semibold break-words group-hover:text-primary sm:text-base">
             {row.party.name}
           </span>
-          <span className="block text-xs text-muted-foreground">{lastEntryText(row.lastDate)}</span>
+          {payment && (
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
+              <span className={cn("rounded-full px-2 py-0.5 font-semibold", PAYMENT[payment.level])}>{payment.title}</span>
+              {payment.detail && <span>{payment.detail}</span>}
+            </span>
+          )}
+          <span className="mt-1 block text-xs text-muted-foreground">{lastEntryText(row.lastDate)}</span>
         </span>
 
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-col sm:items-end">
@@ -184,6 +205,7 @@ export default function LedgerPartyList({ onSelect }: { onSelect: (row: Row) => 
     );
   }
 
+  const today = format(new Date(), "yyyy-MM-dd");
   const summary = summarizeBalances(rows);
   const filters: { key: Filter; label: string; count: number }[] = [
     { key: "all", label: "All", count: rows.length },
@@ -250,13 +272,23 @@ export default function LedgerPartyList({ onSelect }: { onSelect: (row: Row) => 
         ))}
       </div>
 
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>Last payment:</span>
+        {PAYMENT_KEY.map(([color, text]) => (
+          <span key={text} className="inline-flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2.5 rounded-full", color)} />
+            {text}
+          </span>
+        ))}
+      </p>
+
       {visible.length === 0 ? (
         <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground shadow-sm">No parties here.</p>
       ) : (
         <ul className="space-y-2.5">
           {visible.map(({ row, rank }) => (
             <li key={row.party.id}>
-              <PartyRow row={row} rank={rank} onSelect={onSelect} />
+              <PartyRow row={row} rank={rank} today={today} onSelect={onSelect} />
             </li>
           ))}
         </ul>
