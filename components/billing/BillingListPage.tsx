@@ -1,22 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { shortMoney } from "@/lib/shortMoney";
+import { BILL_SORTS, billingMonths, sortBills, type BillSort } from "@/lib/billingOverview";
+import { fullMoney, shortMoney } from "@/lib/shortMoney";
+import { cn } from "@/lib/utils";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, FileText, Receipt, Upload } from "lucide-react";
+import { Download, FileDown, RotateCw, Search, Upload } from "lucide-react";
 
-import PageHeader from "@/components/ui/PageHeader";
-import SearchToolbar from "@/components/common/SearchToolbar";
-import StatCard from "@/components/ui/StatCard";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import BillDialog from "./BillDialog";
 import EditBillDialog from "./EditBillDialog";
 import type { BillCharge } from "./billCharges";
 import ShareBillDialog from "./ShareBillDialog";
 import BillingBulkUploadDialog from "./BillingBulkUploadDialog";
+import BillingOverview from "./BillingOverview";
 import BillingTable from "./BillingTable";
 import type { Bill } from "./billing.schema";
 import { downloadBillingUploadTemplate } from "./billingBulkUpload";
@@ -60,6 +62,10 @@ export default function BillingListPage() {
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
+  /** "2026-12" = only bills dated in that month; "" = all. */
+  const [month, setMonth] = useState("");
+  const [sort, setSort] = useState<BillSort>("date-desc");
+  const [page, setPage] = useState(1);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -95,18 +101,49 @@ export default function BillingListPage() {
   const filteredBills = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return bills.filter((bill) => {
+    const matching = bills.filter((bill) => {
+      if (month && !bill.billDate.startsWith(month)) return false;
       if (!query) return true;
 
       return matchesListSearch(query, [bill.billNumber, bill.billDate, bill.billingPartyName, bill.lrCount, bill.grandTotal]);
     });
-  }, [bills, search]);
+    return sortBills(matching, sort);
+  }, [bills, search, month, sort]);
+
+  const shownTotal = useMemo(() => filteredBills.reduce((sum, bill) => sum + bill.grandTotal, 0), [filteredBills]);
 
   const stats = useMemo(() => {
     const totalFreight = bills.reduce((sum, bill) => sum + bill.grandTotal, 0);
     const totalLrs = bills.reduce((sum, bill) => sum + bill.lrCount, 0);
     return { totalFreight, totalLrs };
   }, [bills]);
+
+  const months = useMemo(() => billingMonths(bills, new Date()), [bills]);
+  const thisMonth = months[months.length - 1];
+  const lastMonth = months[months.length - 2];
+  const otherMonth = months.find((item) => item.key === month && item !== thisMonth && item !== lastMonth);
+  const chips = [
+    { key: "", label: "All", count: bills.length },
+    { key: thisMonth.key, label: "This month", count: thisMonth.count },
+    { key: lastMonth.key, label: "Last month", count: lastMonth.count },
+    ...(otherMonth ? [{ key: otherMonth.key, label: otherMonth.fullLabel, count: otherMonth.count }] : []),
+  ];
+
+  // Anything that changes which bills are listed goes back to the first page.
+  function handleSearchChange(value: string) {
+    setSearch(value);
+    setPage(1);
+  }
+
+  function handleMonthChange(value: string) {
+    setMonth(value);
+    setPage(1);
+  }
+
+  function handleSortChange(value: BillSort) {
+    setSort(value);
+    setPage(1);
+  }
 
   function handleAdd() {
     setDialogOpen(true);
@@ -231,59 +268,95 @@ export default function BillingListPage() {
     }
   }
 
+  const tools = [
+    { label: "Refresh", icon: RotateCw, onClick: loadBills },
+    { label: "Export", icon: Download, onClick: handleExport },
+    { label: "Template", icon: FileDown, onClick: handleDownloadTemplate },
+    { label: "Bulk Upload", icon: Upload, onClick: () => setBulkUploadOpen(true) },
+  ];
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Billing"
-        buttonText="Create Bill"
-        onAdd={handleAdd}
-        showAddButton={canCreate}
+    <div className="space-y-4">
+      <BillingOverview
+        loading={loading && bills.length === 0}
+        totalBilled={stats.totalFreight}
+        billCount={bills.length}
+        lrCount={stats.totalLrs}
+        months={months}
+        month={month}
+        onMonthChange={handleMonthChange}
+        showCreate={canCreate}
+        onCreate={handleAdd}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          icon={Receipt}
-          title="Total Bills"
-          value={bills.length}
-        />
-        <StatCard
-          icon={FileText}
-          title="Total LRs Billed"
-          value={stats.totalLrs}
-        />
-        <StatCard
-          icon={Receipt}
-          title="Total Billed Amount"
-          value={shortMoney(stats.totalFreight)}
-        />
+      <div className="erp-panel flex flex-col gap-3 p-3 lg:flex-row lg:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search aria-hidden className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="h-11 pl-10 lg:h-10"
+            value={search}
+            aria-label="Search bills"
+            placeholder="Search bill no., party, date, amount"
+            onChange={(event) => handleSearchChange(event.target.value)}
+          />
+        </div>
+        <div className="grid grid-cols-4 gap-2 lg:flex">
+          {tools.map(({ label, icon: Icon, onClick }) => (
+            <Button
+              key={label}
+              variant="outline"
+              onClick={onClick}
+              className="h-auto min-h-13 flex-col gap-1 px-1 text-[0.7rem] lg:h-10 lg:min-h-10 lg:flex-row lg:gap-2 lg:px-3 lg:text-sm"
+            >
+              <Icon />
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
 
-      <SearchToolbar
-        search={search}
-        onSearchChange={setSearch}
-        placeholder="Search bill no., date, billing party, amount..."
-        onRefresh={loadBills}
-        onExport={handleExport}
-        actions={[
-          {
-            key: "download-template",
-            label: "Download Template",
-            icon: FileDown,
-            onClick: handleDownloadTemplate,
-          },
-          {
-            key: "bulk-upload",
-            label: "Bulk Upload",
-            icon: Upload,
-            onClick: () => setBulkUploadOpen(true),
-          },
-        ]}
-      />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div role="group" aria-label="Show bills of" className="flex flex-wrap gap-2">
+          {chips.map(({ key, label, count }) => (
+            <button
+              key={key || "all"}
+              type="button"
+              aria-pressed={month === key}
+              onClick={() => handleMonthChange(key)}
+              className={cn(
+                "inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                month === key
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "bg-card text-foreground hover:border-primary/40 hover:bg-primary/5"
+              )}
+            >
+              {label}
+              <span className="text-xs tabular-nums opacity-75">{count.toLocaleString("en-IN")}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm whitespace-nowrap text-muted-foreground tabular-nums" title={fullMoney(shownTotal)}>
+            {(search.trim() || month) && !loading ? `${filteredBills.length.toLocaleString("en-IN")} found · ${shortMoney(shownTotal)}` : ""}
+          </p>
+          <select
+            aria-label="Sort bills"
+            className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+            value={sort}
+            onChange={(event) => handleSortChange(event.target.value as BillSort)}
+          >
+            {BILL_SORTS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+          </select>
+        </div>
+      </div>
 
       <BillingTable
         bills={filteredBills}
         loading={loading}
+        page={page}
+        onPageChange={setPage}
         pageSize={PAGE_SIZE}
+        filtered={Boolean(search.trim() || month)}
         onView={handleView}
         onEdit={handleEdit}
         onPrint={handlePrint}
