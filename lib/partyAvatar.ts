@@ -12,6 +12,20 @@ export function partyColor(partyId: number): string {
   return AVATAR_COLORS[Math.abs(partyId || 0) % AVATAR_COLORS.length];
 }
 
+/** The same colours as plain hex, in the same order, for PDF pages. */
+const AVATAR_HEX = [
+  { background: "#e0f2fe", color: "#075985" },
+  { background: "#ede9fe", color: "#5b21b6" },
+  { background: "#fef3c7", color: "#78350f" },
+  { background: "#ccfbf1", color: "#115e59" },
+  { background: "#fce7f3", color: "#9d174d" },
+  { background: "#e0e7ff", color: "#3730a3" },
+];
+
+export function partyHexColor(partyId: number) {
+  return AVATAR_HEX[Math.abs(partyId || 0) % AVATAR_HEX.length];
+}
+
 /** "M/S ABC LIMITED" → "AL": the M/S most names start with is skipped. */
 export function partyInitials(name: string): string {
   const words = name.replace(/^\s*m\s*\/\s*s\b[\s.:]*/i, "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/);

@@ -44,6 +44,62 @@ export async function shareOrDownloadFile(file: File, shareTitle: string) {
 }
 
 /**
+ * The app's global theme defines every color token via `oklch()`, which
+ * html2canvas 1.4.1 can't parse. Overriding the root custom properties on the
+ * *cloned* document (never the live page) with plain hex equivalents keeps
+ * every derived color parseable.
+ */
+function applyHexColors(clonedDoc: Document) {
+  const fallbackTokens: Record<string, string> = {
+    "--brand": "#14406b",
+    "--brand-foreground": "#fafafa",
+    "--background": "#ffffff",
+    "--foreground": "#262626",
+    "--card": "#ffffff",
+    "--card-foreground": "#262626",
+    "--popover": "#ffffff",
+    "--popover-foreground": "#262626",
+    "--primary": "#14406b",
+    "--primary-foreground": "#fafafa",
+    "--secondary": "#f5f5f5",
+    "--secondary-foreground": "#262626",
+    "--muted": "#f5f5f5",
+    "--muted-foreground": "#737373",
+    "--accent": "#f5f5f5",
+    "--accent-foreground": "#262626",
+    "--destructive": "#dc2626",
+    "--border": "#e5e5e5",
+    "--input": "#e5e5e5",
+    "--ring": "#3b82f6",
+    "--chart-1": "#dcdcdc",
+    "--chart-2": "#8c8c8c",
+    "--chart-3": "#6b6b6b",
+    "--chart-4": "#545454",
+    "--chart-5": "#363636",
+    "--success": "#16a34a",
+    "--success-foreground": "#fafafa",
+    "--warning": "#d97706",
+    "--warning-foreground": "#262626",
+    "--info": "#2563eb",
+    "--info-foreground": "#fafafa",
+    "--violet": "#7c3aed",
+    "--violet-foreground": "#fafafa",
+    "--sidebar": "#14406b",
+    "--sidebar-foreground": "#fafafa",
+    "--sidebar-primary": "#fafafa",
+    "--sidebar-primary-foreground": "#14406b",
+    "--sidebar-accent": "#1c4f82",
+    "--sidebar-accent-foreground": "#fafafa",
+    "--sidebar-border": "rgba(255,255,255,0.12)",
+    "--sidebar-ring": "#3b82f6",
+  };
+
+  for (const [token, value] of Object.entries(fallbackTokens)) {
+    clonedDoc.documentElement.style.setProperty(token, value);
+  }
+}
+
+/**
  * Rasterizes `element` with html2canvas and slices the result into as
  * many A4 pages as needed with jsPDF, so a long report spans multiple
  * pages instead of being squashed onto one — identical technique to
@@ -54,59 +110,7 @@ export async function renderElementToPdfFile(element: HTMLElement, fileName: str
   const canvas = await html2canvas(element, {
     scale: 2,
     backgroundColor: "#ffffff",
-    // The app's global theme defines every color token via `oklch()`,
-    // which html2canvas 1.4.1 can't parse. Overriding the root custom
-    // properties on the *cloned* document (never the live page) with
-    // plain hex equivalents keeps every derived color parseable.
-    onclone: (clonedDoc) => {
-      const fallbackTokens: Record<string, string> = {
-        "--brand": "#14406b",
-        "--brand-foreground": "#fafafa",
-        "--background": "#ffffff",
-        "--foreground": "#262626",
-        "--card": "#ffffff",
-        "--card-foreground": "#262626",
-        "--popover": "#ffffff",
-        "--popover-foreground": "#262626",
-        "--primary": "#14406b",
-        "--primary-foreground": "#fafafa",
-        "--secondary": "#f5f5f5",
-        "--secondary-foreground": "#262626",
-        "--muted": "#f5f5f5",
-        "--muted-foreground": "#737373",
-        "--accent": "#f5f5f5",
-        "--accent-foreground": "#262626",
-        "--destructive": "#dc2626",
-        "--border": "#e5e5e5",
-        "--input": "#e5e5e5",
-        "--ring": "#3b82f6",
-        "--chart-1": "#dcdcdc",
-        "--chart-2": "#8c8c8c",
-        "--chart-3": "#6b6b6b",
-        "--chart-4": "#545454",
-        "--chart-5": "#363636",
-        "--success": "#16a34a",
-        "--success-foreground": "#fafafa",
-        "--warning": "#d97706",
-        "--warning-foreground": "#262626",
-        "--info": "#2563eb",
-        "--info-foreground": "#fafafa",
-        "--violet": "#7c3aed",
-        "--violet-foreground": "#fafafa",
-        "--sidebar": "#14406b",
-        "--sidebar-foreground": "#fafafa",
-        "--sidebar-primary": "#fafafa",
-        "--sidebar-primary-foreground": "#14406b",
-        "--sidebar-accent": "#1c4f82",
-        "--sidebar-accent-foreground": "#fafafa",
-        "--sidebar-border": "rgba(255,255,255,0.12)",
-        "--sidebar-ring": "#3b82f6",
-      };
-
-      for (const [token, value] of Object.entries(fallbackTokens)) {
-        clonedDoc.documentElement.style.setProperty(token, value);
-      }
-    },
+    onclone: applyHexColors,
   });
 
   const { jsPDF } = await import("jspdf");
@@ -143,6 +147,44 @@ export async function renderElementToPdfFile(element: HTMLElement, fileName: str
 
   const blob = pdf.output("blob");
   return new File([blob], fileName, { type: "application/pdf" });
+}
+
+/**
+ * PDF from elements that are already laid out as single A4 pages (210:297).
+ * Each page is drawn on its own, so nothing is cut between two pages and a
+ * long list never needs one huge canvas (phones refuse those).
+ */
+export async function renderPagesToPdfFile(pages: HTMLElement[], fileName: string): Promise<File> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+  await document.fonts?.ready;
+
+  // See LedgerExportDialog.tsx: without this, text is drawn slightly too low.
+  const baselineFix = document.createElement("style");
+  baselineFix.textContent =
+    'body > div[style*="visibility: hidden"] > img[src^="data:image/gif"] { display: inline !important; }';
+  document.head.appendChild(baselineFix);
+
+  try {
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+    const width = pdf.internal.pageSize.getWidth();
+    const height = pdf.internal.pageSize.getHeight();
+
+    for (const [index, page] of pages.entries()) {
+      const canvas = await html2canvas(page, {
+        scale: 2.5,
+        backgroundColor: "#ffffff",
+        onclone: applyHexColors,
+        // Only the page itself is needed, not the rest of the app.
+        ignoreElements: (element) => element.parentElement === document.body && !element.contains(page),
+      });
+      if (index > 0) pdf.addPage();
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, width, height);
+    }
+
+    return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+  } finally {
+    baselineFix.remove();
+  }
 }
 
 export interface ReportExcelColumn<T> {

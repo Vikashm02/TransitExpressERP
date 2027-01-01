@@ -127,15 +127,24 @@ export async function shareImageNatively(
   file: File,
   options: { title: string; text?: string; dialogTitle?: string }
 ): Promise<boolean> {
-  if (!isNativeAndroid() || !file.type.startsWith("image/")) return false;
+  if (!file.type.startsWith("image/")) return false;
+  return shareFileNatively(file, { dialogTitle: "Share receipt", ...options });
+}
+
+/** Shares any generated file (image, Excel) through the Android app's chooser. */
+export async function shareFileNatively(
+  file: File,
+  options: { title: string; text?: string; dialogTitle?: string }
+): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
   if (!Capacitor.isPluginAvailable("Share") || !Capacitor.isPluginAvailable("Filesystem")) return false;
 
-  const filename = file.name.replace(/[^a-z0-9._ -]/gi, "-").replace(/-+/g, "-") || "receipt.jpg";
+  const filename = file.name.replace(/[^a-z0-9._ -]/gi, "-").replace(/-+/g, "-") || "file";
   const shareDirectory = `${SHARE_DIRECTORY}/${Date.now()}`;
   const path = `${shareDirectory}/${filename}`;
   try {
     const { uri } = await Filesystem.writeFile({ path, directory: Directory.Cache, data: await fileToBase64(file), recursive: true });
-    await Share.share({ files: [uri], title: options.title, text: options.text, dialogTitle: options.dialogTitle ?? "Share receipt" });
+    await Share.share({ files: [uri], title: options.title, text: options.text, dialogTitle: options.dialogTitle });
     scheduleCacheCleanup(shareDirectory);
     return true;
   } catch (error) {
