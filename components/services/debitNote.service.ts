@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { nextNoteNumber } from "@/lib/noteNumber";
 import { fetchAllPages } from "@/lib/supabaseFetchAll";
 import { computeGstAmount } from "@/lib/gstOptions";
 import type { DebitNote } from "@/components/debitNote/debitNote.schema";
@@ -74,8 +75,18 @@ export async function generateDebitNoteNumber(billingParty: BillingPartyRecord):
 
   if (error) throw error;
 
-  const next = (count ?? 0) + 1;
-  return `${shortCode.toUpperCase()}-DN-${String(next).padStart(3, "0")}`;
+  // Deleting a note lowers the count, so numbers already in use are checked too.
+  const prefix = `${shortCode.toUpperCase()}-DN-`;
+  const used = await fetchAllPages((from, to) =>
+    supabase
+      .from(TABLE)
+      .select("id, debit_note_number")
+      .like("debit_note_number", `${prefix}%`)
+      .order("id")
+      .range(from, to)
+  );
+
+  return nextNoteNumber(prefix, count ?? 0, used.map((row) => row.debit_note_number));
 }
 
 /* ==========================================================
@@ -172,17 +183,18 @@ export async function updateDebitNote(id: number, values: DebitNote): Promise<De
 }
 
 /* ==========================================================
-   DELETE DEBIT NOTE (bulk-upload rollback only)
-   The Debit Note module has no Delete action anywhere in its UI
-   (DebitNoteListPage only ever Creates/Edits/Views) — this exists
-   solely so DebitNoteBulkUploadDialog can perform a compensating
-   rollback if an all-or-nothing bulk import fails partway through. It
-   is intentionally not exported from/used by any other Debit Note
-   screen, mirroring `deleteCreditNote()` in creditNote.service.ts.
+   DELETE DEBIT NOTE
+   Creator only, enforced by the database (migration 048). Removes this one
+   note and nothing else. If it came from a bulk upload, Undo upload still
+   works for the rest of that upload (it skips records that are gone).
 ========================================================== */
 
 export async function deleteDebitNote(id: number): Promise<void> {
-  const { error } = await supabase.from(TABLE).delete().eq("id", id);
+  const { data, error } = await supabase.from(TABLE).delete().eq("id", id).select("id");
 
   if (error) throw error;
+  // A delete the database does not allow removes nothing and gives no error.
+  if (!data || data.length === 0) {
+    throw new Error("This debit note was not deleted. It may already be gone, or this login cannot delete.");
+  }
 }

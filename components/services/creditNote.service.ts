@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { nextNoteNumber } from "@/lib/noteNumber";
 import { fetchAllPages } from "@/lib/supabaseFetchAll";
 import { computeGstAmount } from "@/lib/gstOptions";
 import type { CreditNote } from "@/components/creditNote/creditNote.schema";
@@ -80,8 +81,18 @@ export async function generateCreditNoteNumber(billingParty: BillingPartyRecord)
 
   if (error) throw error;
 
-  const next = (count ?? 0) + 1;
-  return `${shortCode.toUpperCase()}-CN-${String(next).padStart(3, "0")}`;
+  // Deleting a note lowers the count, so numbers already in use are checked too.
+  const prefix = `${shortCode.toUpperCase()}-CN-`;
+  const used = await fetchAllPages((from, to) =>
+    supabase
+      .from(TABLE)
+      .select("id, credit_note_number")
+      .like("credit_note_number", `${prefix}%`)
+      .order("id")
+      .range(from, to)
+  );
+
+  return nextNoteNumber(prefix, count ?? 0, used.map((row) => row.credit_note_number));
 }
 
 /* ==========================================================
@@ -189,16 +200,18 @@ export async function updateCreditNote(id: number, values: CreditNote): Promise<
 }
 
 /* ==========================================================
-   DELETE CREDIT NOTE (bulk-upload rollback only)
-   The Credit Note module has no Delete action anywhere in its UI
-   (CreditNoteListPage only ever Creates/Edits/Views) — this exists
-   solely so CreditNoteBulkUploadDialog can perform a compensating
-   rollback if an all-or-nothing bulk import fails partway through. It is
-   intentionally not exported from/used by any other Credit Note screen.
+   DELETE CREDIT NOTE
+   Creator only, enforced by the database (migration 048). Removes this one
+   note and nothing else. If it came from a bulk upload, Undo upload still
+   works for the rest of that upload (it skips records that are gone).
 ========================================================== */
 
 export async function deleteCreditNote(id: number): Promise<void> {
-  const { error } = await supabase.from(TABLE).delete().eq("id", id);
+  const { data, error } = await supabase.from(TABLE).delete().eq("id", id).select("id");
 
   if (error) throw error;
+  // A delete the database does not allow removes nothing and gives no error.
+  if (!data || data.length === 0) {
+    throw new Error("This credit note was not deleted. It may already be gone, or this login cannot delete.");
+  }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
+import { fullMoney } from "@/lib/shortMoney";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 import { FileDown, FileMinus2, IndianRupee, Upload } from "lucide-react";
@@ -10,6 +11,7 @@ import { FileDown, FileMinus2, IndianRupee, Upload } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import StatCard from "@/components/ui/StatCard";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import CreditNoteDialog, { type CreditNoteDialogMode } from "./CreditNoteDialog";
 import CreditNoteBulkUploadDialog from "./CreditNoteBulkUploadDialog";
 import CreditNoteTable from "./CreditNoteTable";
@@ -18,6 +20,7 @@ import { downloadCreditNoteUploadTemplate } from "./creditNoteBulkUpload";
 
 import {
   createCreditNote,
+  deleteCreditNote,
   generateCreditNoteNumber,
   getCreditNotes,
   updateCreditNote,
@@ -44,7 +47,7 @@ const CREDIT_NOTE_EXPORT_COLUMNS: ExportColumn<CreditNoteRecord>[] = [
 const PAGE_SIZE = 10;
 
 export default function CreditNoteListPage() {
-  const { hasPermission, isAdmin } = useAuth();
+  const { hasPermission, isCreator, isAdmin } = useAuth();
   const canCreate = hasPermission("credit_notes", "create_view");
   const canEdit = hasPermission("credit_notes", "edit");
 
@@ -58,6 +61,9 @@ export default function CreditNoteListPage() {
   const [saving, setSaving] = useState(false);
 
   const [bulkUploadOpen, setBulkUploadOpen] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<CreditNoteRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadCreditNotes();
@@ -151,6 +157,23 @@ export default function CreditNoteListPage() {
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+
+    try {
+      setDeleting(true);
+      await deleteCreditNote(deleteTarget.id);
+      toast.success(`Credit Note ${deleteTarget.creditNoteNumber} deleted.`);
+      setDeleteTarget(null);
+      await loadCreditNotes();
+    } catch (error) {
+      console.error(error);
+      toast.error(getUserFacingError(error, "Unable to delete credit note."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   function handleExport() {
     exportCsv("credit-notes", CREDIT_NOTE_EXPORT_COLUMNS, filteredCreditNotes);
   }
@@ -220,7 +243,9 @@ export default function CreditNoteListPage() {
         pageSize={PAGE_SIZE}
         onView={handleView}
         onEdit={handleEdit}
+        onDelete={setDeleteTarget}
         canEdit={canEdit}
+        canDelete={isCreator}
         isAdmin={isAdmin}
       />
 
@@ -238,6 +263,30 @@ export default function CreditNoteListPage() {
         onOpenChange={setBulkUploadOpen}
         onImported={loadCreditNotes}
       />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete credit note?"
+        description="Only this credit note is removed; the party’s ledger balance will change. This cannot be undone."
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      >
+        {deleteTarget && (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg border bg-muted/40 p-3 text-left text-sm">
+            <dt className="text-muted-foreground">Credit Note No.</dt>
+            <dd className="font-semibold">{deleteTarget.creditNoteNumber}</dd>
+            <dt className="text-muted-foreground">Party</dt>
+            <dd className="font-medium break-words">{deleteTarget.billingPartyName || "—"}</dd>
+            <dt className="text-muted-foreground">Date</dt>
+            <dd className="font-medium tabular-nums">{deleteTarget.noteDate.split("-").reverse().join("-")}</dd>
+            <dt className="text-muted-foreground">Amount</dt>
+            <dd className="font-medium tabular-nums">{fullMoney(deleteTarget.amount)}</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

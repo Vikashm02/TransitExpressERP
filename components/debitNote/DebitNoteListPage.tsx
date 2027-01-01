@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
+import { fullMoney } from "@/lib/shortMoney";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 import { FileDown, FilePlus2, IndianRupee, Upload } from "lucide-react";
@@ -10,6 +11,7 @@ import { FileDown, FilePlus2, IndianRupee, Upload } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import StatCard from "@/components/ui/StatCard";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DebitNoteDialog, { type DebitNoteDialogMode } from "./DebitNoteDialog";
 import DebitNoteBulkUploadDialog from "./DebitNoteBulkUploadDialog";
 import DebitNoteTable from "./DebitNoteTable";
@@ -18,6 +20,7 @@ import { downloadDebitNoteUploadTemplate } from "./debitNoteBulkUpload";
 
 import {
   createDebitNote,
+  deleteDebitNote,
   generateDebitNoteNumber,
   getDebitNotes,
   updateDebitNote,
@@ -43,7 +46,7 @@ const DEBIT_NOTE_EXPORT_COLUMNS: ExportColumn<DebitNoteRecord>[] = [
 const PAGE_SIZE = 10;
 
 export default function DebitNoteListPage() {
-  const { hasPermission, isAdmin } = useAuth();
+  const { hasPermission, isCreator, isAdmin } = useAuth();
   const canCreate = hasPermission("debit_notes", "create_view");
   const canEdit = hasPermission("debit_notes", "edit");
 
@@ -57,6 +60,9 @@ export default function DebitNoteListPage() {
   const [saving, setSaving] = useState(false);
 
   const [bulkUploadOpen, setBulkUploadOpen] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<DebitNoteRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadDebitNotes();
@@ -150,6 +156,23 @@ export default function DebitNoteListPage() {
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+
+    try {
+      setDeleting(true);
+      await deleteDebitNote(deleteTarget.id);
+      toast.success(`Debit Note ${deleteTarget.debitNoteNumber} deleted.`);
+      setDeleteTarget(null);
+      await loadDebitNotes();
+    } catch (error) {
+      console.error(error);
+      toast.error(getUserFacingError(error, "Unable to delete debit note."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   function handleExport() {
     exportCsv("debit-notes", DEBIT_NOTE_EXPORT_COLUMNS, filteredDebitNotes);
   }
@@ -219,7 +242,9 @@ export default function DebitNoteListPage() {
         pageSize={PAGE_SIZE}
         onView={handleView}
         onEdit={handleEdit}
+        onDelete={setDeleteTarget}
         canEdit={canEdit}
+        canDelete={isCreator}
         isAdmin={isAdmin}
       />
 
@@ -237,6 +262,30 @@ export default function DebitNoteListPage() {
         onOpenChange={setBulkUploadOpen}
         onImported={loadDebitNotes}
       />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete debit note?"
+        description="Only this debit note is removed. This cannot be undone."
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      >
+        {deleteTarget && (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg border bg-muted/40 p-3 text-left text-sm">
+            <dt className="text-muted-foreground">Debit Note No.</dt>
+            <dd className="font-semibold">{deleteTarget.debitNoteNumber}</dd>
+            <dt className="text-muted-foreground">Party</dt>
+            <dd className="font-medium break-words">{deleteTarget.billingPartyName || "—"}</dd>
+            <dt className="text-muted-foreground">Date</dt>
+            <dd className="font-medium tabular-nums">{deleteTarget.noteDate.split("-").reverse().join("-")}</dd>
+            <dt className="text-muted-foreground">Total Amount</dt>
+            <dd className="font-medium tabular-nums">{fullMoney(deleteTarget.totalAmount)}</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

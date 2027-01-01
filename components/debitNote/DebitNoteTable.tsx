@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, FilePlus2, Pencil } from "lucide-react";
+import { Eye, FilePlus2, Pencil, Trash2 } from "lucide-react";
 
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import RelativeCreatedTime from "@/components/common/RelativeCreatedTime";
@@ -14,10 +14,13 @@ interface DebitNoteTableProps {
   pageSize?: number;
   onView: (debitNote: DebitNoteRecord) => void;
   onEdit: (debitNote: DebitNoteRecord) => void;
+  onDelete: (debitNote: DebitNoteRecord) => void;
   /** Staff / Sub-User Access Control — hides Edit when the caller lacks
    * "debit_notes" edit permission. Defaults to `true` for existing
    * call sites. */
   canEdit?: boolean;
+  /** Delete is Creator-only (migration 048). */
+  canDelete?: boolean;
   /** Creator/Admin bypass for the 48-hour staff edit window (matches DB is_admin()). */
   isAdmin?: boolean;
 }
@@ -28,7 +31,9 @@ export default function DebitNoteTable({
   pageSize,
   onView,
   onEdit,
+  onDelete,
   canEdit = true,
+  canDelete = false,
   isAdmin = true,
 }: DebitNoteTableProps) {
   const columns: DataTableColumn<DebitNoteRecord>[] = [
@@ -89,6 +94,13 @@ export default function DebitNoteTable({
           variant: "outline",
           onClick: onEdit,
           hidden: (row) => !canStaffEditRecord(isAdmin, canEdit, row),
+        },
+        {
+          label: "Delete",
+          icon: Trash2,
+          variant: "destructive",
+          onClick: onDelete,
+          hidden: () => !canDelete,
         },
       ]}
     />
