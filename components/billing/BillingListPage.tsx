@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { shortMoney } from "@/lib/shortMoney";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
@@ -253,7 +254,7 @@ export default function BillingListPage() {
         <StatCard
           icon={Receipt}
           title="Total Billed Amount"
-          value={`₹ ${stats.totalFreight.toFixed(2)}`}
+          value={shortMoney(stats.totalFreight)}
         />
       </div>
 
