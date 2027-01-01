@@ -337,6 +337,19 @@
   gap: 8px;
 }
 
+/* Top totals of the on-screen copy: short on screen, exact when printed. */
+@media screen {
+  .printOnly {
+    display: none;
+  }
+}
+
+@media print {
+  .screenOnly {
+    display: none;
+  }
+}
+
 /* ---------------- ON-SCREEN COPY (fitScreen) ----------------
    Fits the space it is given, so a phone never scrolls sideways.
    Screen media only and only inside .fitScreen: Print and the PDF

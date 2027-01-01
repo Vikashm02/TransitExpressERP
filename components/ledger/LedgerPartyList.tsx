@@ -5,6 +5,7 @@ import { format, parseISO } from "date-fns";
 import { ChevronRight, IndianRupee } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { cn } from "@/lib/utils";
 import { getLedgerPartyBalances } from "@/components/services/ledger.service";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
@@ -49,8 +50,9 @@ const AVATAR_COLORS = [
   "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200",
 ];
 
-function money(value: number): string {
-  return value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Short amount (Cr / Lakhs); pointing at it shows the exact figure, as does the opened ledger. */
+function Money({ value }: { value: number }) {
+  return <span title={fullMoney(value)}>{shortMoney(value)}</span>;
 }
 
 /** "M/S ABC LIMITED" → "AL": the M/S most names start with is skipped. */
@@ -104,7 +106,7 @@ function PartyRow({ row, rank, onSelect }: { row: Row; rank: number; onSelect: (
 
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-col sm:items-end">
           <span className={cn("text-lg leading-tight font-bold tabular-nums", style.amount)}>
-            ₹ {money(Math.abs(row.balance))}
+            <Money value={Math.abs(row.balance)} />
           </span>
           <span className={cn("rounded-full px-2 py-0.5 text-[0.7rem] font-semibold", style.badge)}>{style.label}</span>
         </span>
@@ -115,9 +117,9 @@ function PartyRow({ row, rank, onSelect }: { row: Row; rank: number; onSelect: (
               <span className={cn("block h-full rounded-full", style.bar)} style={{ width: `${percent}%` }} />
             </span>
             <span className="mt-1 flex flex-wrap justify-between gap-x-4 text-xs text-muted-foreground tabular-nums">
-              <span>Billed ₹ {money(row.billed)}</span>
+              <span>Billed <Money value={row.billed} /></span>
               <span>
-                Received ₹ {money(row.received)} ({percent}%)
+                Received <Money value={row.received} /> ({percent}%)
               </span>
             </span>
           </span>
@@ -211,18 +213,18 @@ export default function LedgerPartyList({ onSelect }: { onSelect: (row: Row) => 
         <IndianRupee aria-hidden className="absolute -right-4 -bottom-6 size-36 text-white/10" />
         <div className="relative">
           <p className="text-xs font-semibold tracking-[0.1em] text-sky-100 uppercase">Total to receive</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">₹ {money(summary.toReceive)}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl"><Money value={summary.toReceive} /></p>
           <p className="mt-0.5 text-sm text-sky-100">
             from {summary.counts.due} of {rows.length} parties
           </p>
           <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-t border-white/20 pt-3 text-sm">
             <div>
               <dt className="text-xs text-sky-100">Total billed</dt>
-              <dd className="font-semibold tabular-nums">₹ {money(summary.billed)}</dd>
+              <dd className="font-semibold tabular-nums"><Money value={summary.billed} /></dd>
             </div>
             <div>
               <dt className="text-xs text-sky-100">Total received</dt>
-              <dd className="font-semibold tabular-nums">₹ {money(summary.received)}</dd>
+              <dd className="font-semibold tabular-nums"><Money value={summary.received} /></dd>
             </div>
           </dl>
         </div>

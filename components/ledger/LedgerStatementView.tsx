@@ -4,6 +4,7 @@ import { format, parseISO } from "date-fns";
 
 import type { LedgerStatement } from "@/components/services/ledger.service";
 import type { CompanyRecord } from "@/components/services/company.service";
+import { shortMoney } from "@/lib/shortMoney";
 import styles from "./LedgerStatement.module.css";
 
 interface LedgerStatementViewProps {
@@ -62,6 +63,19 @@ export default function LedgerStatementView({
     { label: "Total Credit", value: statement.totalCredit },
   ];
 
+  /** Top totals: short (Cr / Lakhs) on screen, always exact on paper and in the PDF. */
+  const topTotal = (value: number) =>
+    fitScreen ? (
+      <>
+        <span className={styles.screenOnly} title={`₹ ${money(value)}`}>
+          {shortMoney(value)}
+        </span>
+        <span className={styles.printOnly}>₹ {money(value)}</span>
+      </>
+    ) : (
+      <>₹ {money(value)}</>
+    );
+
   const page = (
     <div className={styles.page}>
       <div className={styles.accentBar} />
@@ -108,7 +122,7 @@ export default function LedgerStatementView({
 
         <div className={styles.closingCard}>
           <div className={styles.closingLabel}>Closing Balance</div>
-          <div className={styles.closingValue}>₹ {money(statement.closingBalance)}</div>
+          <div className={styles.closingValue}>{topTotal(statement.closingBalance)}</div>
           <div className={styles.closingSub}>as on {formatDate(statement.toDate)}</div>
         </div>
       </section>
@@ -117,7 +131,7 @@ export default function LedgerStatementView({
         {summary.map((item) => (
           <div key={item.label} className={styles.summaryCard}>
             <div className={styles.cardLabel}>{item.label}</div>
-            <div className={styles.summaryValue}>₹ {money(item.value)}</div>
+            <div className={styles.summaryValue}>{topTotal(item.value)}</div>
           </div>
         ))}
         <div className={styles.summaryCard}>
