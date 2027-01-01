@@ -25,7 +25,7 @@ const { allowBlankFields } = await import("../lib/oldDataUploadRules.ts");
 const { parseAndValidateLRUpload, LR_TEMPLATE_HEADERS } = await import("../components/lr/lrBulkUpload.ts");
 const { parseAndValidatePodUpload, POD_TEMPLATE_HEADERS } = await import("../components/pod/podBulkUpload.ts");
 const { parseAndValidateLorryExpenseUpload, LORRY_EXPENSE_TEMPLATE_HEADERS } = await import("../components/lorryExpense/lorryExpenseBulkUpload.ts");
-const { parseAndValidateBillingUpload, BILLING_TEMPLATE_HEADERS } = await import("../components/billing/billingBulkUpload.ts");
+const { parseAndValidateBillingUpload, BILLING_TEMPLATE_HEADERS, BILLING_OPTIONAL_HEADERS } = await import("../components/billing/billingBulkUpload.ts");
 
 async function sheet(headers, rows) {
   const workbook = new ExcelJS.Workbook();
@@ -122,6 +122,42 @@ test("Bill upload: blank PO stays blank, old number kept, each LR's own rate typ
   assert.equal(result.groups[0].values.poNumber, "");
   assert.equal(result.groups[0].values.billNumber, "1234");
   assert.deepEqual(result.groups[0].lines.map((l) => [l.weight, l.freight]), [[20, 18000], [19.5, 1950]]);
+});
+
+const parseBill = async (headers, rows, pods = []) => parseAndValidateBillingUpload(
+  await sheet(headers, rows.map((row) => ({ "Bill Group": "A", "Bill Number": 1234, "Bill Date": "2025-06-01", "Billing Party Code": "BP1", ...row }))),
+  [{ id: 7, code: "BP1", name: "Party A", poNumber: "" }], LRS, pods, fmt, { prefix: "", prefixLength: 4 }, []);
+const ALL = [...BILLING_TEMPLATE_HEADERS, ...BILLING_OPTIONAL_HEADERS];
+
+test("Bill upload: a rate in the sheet is billed, and a different or missing Financials rate is only a warning", async () => {
+  const result = await parseBill(ALL, [
+    { "LR Number": 101, "Bill Rate Type": "Guaranteed Weight", "Bill Rate": "1,460", "Guaranteed Weight": 25 },
+    { "LR Number": 102, "Bill Rate Type": "per ton (loading)", "Bill Rate": 950 },
+  ]);
+  assert.deepEqual(messages(result), []);
+  assert.deepEqual(result.groups[0].lines.map((l) => [l.weight, l.rate, l.freight]), [[25, 1460, 36500], [20, 950, 19000]]);
+  assert.deepEqual(result.warnings, [
+    { lrNumber: "LR0101", text: "no bill rate in Financials yet, this bill: ₹1,460 × 25 MT guaranteed" },
+    { lrNumber: "LR0102", text: "Financials: ₹900 per MT on loading weight, this bill: ₹950 per MT on loading weight" },
+  ]);
+});
+
+test("Bill upload: blank rate columns and the old template give exactly the same bill as before", async () => {
+  const rows = [{ "LR Number": 102 }, { "LR Number": 103 }], pods = [{ lrNumber: "LR0103", unloadingWeight: 19.5 }];
+  const old = await parseBill(BILLING_TEMPLATE_HEADERS, rows, pods), blank = await parseBill(ALL, rows, pods);
+  assert.deepEqual(blank, old);
+  assert.deepEqual(old.warnings, []);
+  assert.match((await parseBill(BILLING_TEMPLATE_HEADERS, [{ "LR Number": 101 }])).warnings[0].text, /billed at ₹0/);
+});
+
+test("Bill upload: an unclear rate is an error, and unloading weight still needs the POD", async () => {
+  const errors = async (row) => messages(await parseBill(ALL, [{ "LR Number": 102, ...row }])).join();
+  assert.match(await errors({ "Bill Rate": 950 }), /Bill Rate Type must be one of/);
+  assert.match(await errors({ "Bill Rate Type": "Per Ton", "Bill Rate": 950 }), /Bill Rate Type must be one of/);
+  for (const rate of [null, 0, "abc", -5]) assert.match(await errors({ "Bill Rate Type": "Fixed", "Bill Rate": rate }), /number above 0/);
+  assert.match(await errors({ "Bill Rate Type": "Guaranteed Weight", "Bill Rate": 950 }), /Guaranteed Weight must be/);
+  assert.match(await errors({ "Bill Rate Type": "Fixed", "Bill Rate": 950, "Guaranteed Weight": 25 }), /only for the rate type/);
+  assert.match(await errors({ "Bill Rate Type": "Per Ton (Unloading)", "Bill Rate": 950 }), /not ready to bill/);
 });
 
 test("bulk uploads never save a whole old copy of an LR or the company settings", () => {

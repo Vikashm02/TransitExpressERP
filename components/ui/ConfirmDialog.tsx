@@ -21,6 +21,8 @@ interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  /** Optional details shown under the description, e.g. a list. */
+  children?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   /** Visual style of the confirm button. Defaults to "destructive" (the most common use case: delete confirmations). */
@@ -40,6 +42,7 @@ export default function ConfirmDialog({
   onOpenChange,
   title,
   description,
+  children,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   variant = "destructive",
@@ -70,6 +73,8 @@ export default function ConfirmDialog({
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
+
+        {children}
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>

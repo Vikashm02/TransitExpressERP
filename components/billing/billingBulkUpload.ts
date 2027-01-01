@@ -3,6 +3,9 @@ import type { BillLineInput } from "@/components/services/billing.service";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import type { LRRecord } from "@/components/services/lr.service";
 import type { PodRecord } from "@/components/services/pod.service";
+import { BILL_RATE_TYPE_OPTIONS } from "@/components/lr/lr.schema";
+import { financialsMismatch, type BillRate } from "./billRates";
+import type { RateWarning } from "./RateCheckDialog";
 import { computeBillingLine } from "@/lib/calculations/billingCalculations";
 import { formatInvoiceNumber } from "@/lib/invoiceNumber";
 import {
@@ -23,9 +26,9 @@ import {
  * "Billing Party Code" is the unique Billing Party Master identifier
  * (`billing_parties.code`). "LR Number": enter numeric portion only
  * (e.g. 19305); normalized to the company document format before LR lookup.
- * Weight/Rate/Freight are never entered — they are always computed by
- * `computeBillingLine()` from the LR's Bill Rate data (+ linked POD where
- * applicable).
+ * Weight and Freight are never entered — they are always computed by
+ * `computeBillingLine()` from the bill rate (+ linked POD where applicable).
+ * The rate is the one in the optional rate columns, else the LR's own.
  *
  * Each LR must belong to the same Billing Party as the bill: the LR's
  * stored `customer` field holds the Billing Party name set at LR Entry
@@ -40,7 +43,15 @@ export const BILLING_TEMPLATE_HEADERS = [
   "LR Number",
 ] as const;
 
-type TemplateHeader = (typeof BILLING_TEMPLATE_HEADERS)[number];
+/**
+ * May be missing (older templates) or blank: then the rate in Financials is
+ * used, as before. Filled: this rate is billed, for this bill only, and a
+ * different rate in Financials is a warning (`warnings`), never an error.
+ */
+export const BILLING_OPTIONAL_HEADERS = ["Bill Rate Type", "Bill Rate", "Guaranteed Weight"] as const;
+
+const ALL_HEADERS = [...BILLING_TEMPLATE_HEADERS, ...BILLING_OPTIONAL_HEADERS];
+type TemplateHeader = (typeof ALL_HEADERS)[number];
 
 const SAMPLE_ROW: Record<TemplateHeader, string> = {
   "Bill Group": "BILL-1",
@@ -49,6 +60,9 @@ const SAMPLE_ROW: Record<TemplateHeader, string> = {
   "Billing Party Code": "BP001",
   "PO Number": "PO-2026-001",
   "LR Number": "19305",
+  "Bill Rate Type": "Per Ton (Loading)",
+  "Bill Rate": "1900",
+  "Guaranteed Weight": "",
 };
 
 export interface BillingUploadGroup {
@@ -67,6 +81,8 @@ export interface BillingUploadRowError {
 export interface BillingUploadParseResult {
   groups: BillingUploadGroup[];
   errors: BillingUploadRowError[];
+  /** LRs whose bill rate is not the one in Financials: ask before importing. */
+  warnings?: RateWarning[];
 }
 
 function cellToString(value: unknown): string {
@@ -102,10 +118,10 @@ function cellToString(value: unknown): string {
 }
 
 function writeHeaderRow(sheet: import("exceljs").Worksheet) {
-  sheet.columns = BILLING_TEMPLATE_HEADERS.map(() => ({ width: 20 }));
+  sheet.columns = ALL_HEADERS.map(() => ({ width: 20 }));
 
   const headerRow = sheet.getRow(1);
-  BILLING_TEMPLATE_HEADERS.forEach((header, index) => {
+  ALL_HEADERS.forEach((header, index) => {
     const cell = headerRow.getCell(index + 1);
     cell.value = header;
     cell.font = { bold: true };
@@ -129,7 +145,7 @@ export async function downloadBillingUploadTemplate(): Promise<void> {
   const sampleSheet = workbook.addWorksheet("Sample");
   writeHeaderRow(sampleSheet);
   const sampleRow = sampleSheet.getRow(2);
-  BILLING_TEMPLATE_HEADERS.forEach((header, index) => {
+  ALL_HEADERS.forEach((header, index) => {
     sampleRow.getCell(index + 1).value = SAMPLE_ROW[header];
   });
 
@@ -232,6 +248,8 @@ export async function parseAndValidateBillingUpload(
     billingPartyCode: string;
     poNumber: string;
     lrNumber: string;
+    /** From the rate columns; null = blank, use the LR's own. */
+    sheetRate: BillRate | null;
     messages: string[];
   }
 
@@ -245,7 +263,7 @@ export async function parseAndValidateBillingUpload(
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
     if (rowNumber === 1) return; // header row
 
-    const rawValues = BILLING_TEMPLATE_HEADERS.map((header) => cellValue(row, header));
+    const rawValues = ALL_HEADERS.map((header) => cellValue(row, header));
     const isBlankRow = rawValues.every((value) => value === "");
     if (isBlankRow) return;
 
@@ -292,6 +310,13 @@ export async function parseAndValidateBillingUpload(
       );
     }
 
+    const { rate: sheetRate, messages: rateMessages } = readSheetRate(
+      cellValue(row, "Bill Rate Type"),
+      cellValue(row, "Bill Rate"),
+      cellValue(row, "Guaranteed Weight"),
+    );
+    messages.push(...rateMessages);
+
     let lrNumber = "";
     const normalized = normalizeLrBulkNumberInput(rawLrNumber, lrNumberConfig);
     if (!normalized.ok) {
@@ -315,7 +340,7 @@ export async function parseAndValidateBillingUpload(
         }
 
         const pod = existingPods.find((record) => record.lrNumber === matchingLR.lrNumber);
-        const line = computeBillingLine(matchingLR, pod);
+        const line = computeBillingLine({ ...matchingLR, ...sheetRate }, pod);
         if (!line.ready) {
           messages.push(
             `LR "${lrNumber}" is not ready to bill yet (Bill Rate Type "Per Ton (Unloading)" with no POD Unloading Weight recorded).`
@@ -334,6 +359,7 @@ export async function parseAndValidateBillingUpload(
       billingPartyCode,
       poNumber,
       lrNumber,
+      sheetRate,
       messages,
     });
   });
@@ -399,6 +425,7 @@ export async function parseAndValidateBillingUpload(
     return { groups: [], errors };
   }
 
+  const warnings: RateWarning[] = [];
   const groups: BillingUploadGroup[] = Array.from(rowsByGroup.entries()).map(([billGroup, groupRows]) => {
     const billingPartyCode = groupRows[0].billingPartyCode;
     const billingParty = existingBillingParties.find((party) => party.code === billingPartyCode);
@@ -411,7 +438,14 @@ export async function parseAndValidateBillingUpload(
         (record) => record.lrNumber.trim().toLowerCase() === row.lrNumber.trim().toLowerCase(),
       )!;
       const pod = existingPods.find((record) => record.lrNumber === lr.lrNumber);
-      const line = computeBillingLine(lr, pod);
+      const line = computeBillingLine({ ...lr, ...row.sheetRate }, pod);
+
+      if (row.sheetRate) {
+        const text = financialsMismatch(lr, row.sheetRate, true);
+        if (text) warnings.push({ lrNumber: lr.lrNumber, text });
+      } else if (!(line.rate > 0)) {
+        warnings.push({ lrNumber: lr.lrNumber, text: "no bill rate in this sheet or in Financials, so it would be billed at ₹0" });
+      }
 
       return {
         lrId: String(lr.id),
@@ -452,7 +486,28 @@ export async function parseAndValidateBillingUpload(
     return { groups: [], errors: groupErrors };
   }
 
-  return { groups, errors: [] };
+  return { groups, errors: [], warnings };
+}
+
+/** Reads the three optional rate cells. All blank = no rate in the sheet. */
+function readSheetRate(rawType: string, rawRate: string, rawWeight: string): { rate: BillRate | null; messages: string[] } {
+  if (!rawType && !rawRate && !rawWeight) return { rate: null, messages: [] };
+  const number = (text: string) => {
+    const plain = text.replace(/,/g, "").trim();
+    return /^\d*\.?\d+$/.test(plain) ? Number(plain) : NaN;
+  };
+  const messages: string[] = [];
+  const type = BILL_RATE_TYPE_OPTIONS.find((option) => option.toLowerCase() === rawType.toLowerCase());
+  const billRate = number(rawRate);
+  const guaranteedWeight = rawWeight ? number(rawWeight) : 0;
+
+  if (!type) messages.push(`Bill Rate Type must be one of: ${BILL_RATE_TYPE_OPTIONS.join(", ")} (or leave all three rate columns blank).`);
+  if (!(billRate > 0)) messages.push("Bill Rate must be a number above 0 (or leave all three rate columns blank).");
+  if (type === "Guaranteed Weight" && !(guaranteedWeight > 0)) messages.push("Guaranteed Weight must be a number above 0 for this rate type.");
+  if (type && type !== "Guaranteed Weight" && rawWeight && guaranteedWeight !== 0) {
+    messages.push(`Guaranteed Weight is only for the rate type "Guaranteed Weight".`);
+  }
+  return messages.length > 0 || !type ? { rate: null, messages } : { rate: { billRateType: type, billRate, guaranteedWeight }, messages };
 }
 
 function escapeRegExp(value: string): string {
