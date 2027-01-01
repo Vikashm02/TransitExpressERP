@@ -5,6 +5,7 @@ import { format, parseISO } from "date-fns";
 import { ChevronRight, IndianRupee } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { partyColor, partyInitials } from "@/lib/partyAvatar";
 import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { cn } from "@/lib/utils";
 import { getLedgerPartyBalances } from "@/components/services/ledger.service";
@@ -41,24 +42,9 @@ const STATUS: Record<BalanceStatus, { label: string; amount: string; badge: stri
   },
 };
 
-const AVATAR_COLORS = [
-  "bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200",
-  "bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200",
-  "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200",
-  "bg-teal-100 text-teal-800 dark:bg-teal-500/20 dark:text-teal-200",
-  "bg-pink-100 text-pink-800 dark:bg-pink-500/20 dark:text-pink-200",
-  "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200",
-];
-
 /** Short amount (Cr / Lakhs); pointing at it shows the exact figure, as does the opened ledger. */
 function Money({ value }: { value: number }) {
   return <span title={fullMoney(value)}>{shortMoney(value)}</span>;
-}
-
-/** "M/S ABC LIMITED" → "AL": the M/S most names start with is skipped. */
-function initials(name: string): string {
-  const words = name.replace(/^\s*m\s*\/\s*s\b[\s.:]*/i, "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/);
-  return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? "")).toUpperCase();
 }
 
 function lastEntryText(date: string): string {
@@ -86,10 +72,10 @@ function PartyRow({ row, rank, onSelect }: { row: Row; rank: number; onSelect: (
           aria-hidden
           className={cn(
             "flex size-11 items-center justify-center rounded-xl text-sm font-bold",
-            AVATAR_COLORS[row.party.id % AVATAR_COLORS.length]
+            partyColor(row.party.id)
           )}
         >
-          {initials(row.party.name)}
+          {partyInitials(row.party.name)}
         </span>
         <span className="absolute -bottom-1.5 -left-1.5 min-w-5 rounded-full border bg-card px-1 text-center text-[0.65rem] leading-4 font-semibold text-muted-foreground tabular-nums">
           {rank}

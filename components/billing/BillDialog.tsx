@@ -288,6 +288,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     { key: "vehicleNumber", header: "Vehicle", render: (row) => row.lr.vehicleNumber },
     {
       key: "financialsRate",
+      mobile: "summary",
       header: "Financials Rate",
       render: (row) => {
         const saved = financialsRate(row.lr);
@@ -296,12 +297,14 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     },
     {
       key: "weight",
+      mobile: "summary",
       header: weightBasis ? WEIGHT_BASIS_LABEL[weightBasis] : "Weight",
       align: "right",
       render: (row) => (row.ready ? row.weight.toFixed(2) : "—"),
     },
     {
       key: "rate",
+      mobile: "summary",
       header: "Bill Rate",
       align: "right",
       // Typed only for the ticked LRs; the others show what they would get.
@@ -318,6 +321,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     },
     {
       key: "freight",
+      mobile: "summary",
       header: "Freight",
       align: "right",
       render: (row) =>
