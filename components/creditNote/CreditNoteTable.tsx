@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, FileMinus2, Pencil } from "lucide-react";
+import { Eye, FileMinus2, Pencil, Trash2 } from "lucide-react";
 
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import RelativeCreatedTime from "@/components/common/RelativeCreatedTime";
@@ -13,10 +13,13 @@ interface CreditNoteTableProps {
   pageSize?: number;
   onView: (creditNote: CreditNoteRecord) => void;
   onEdit: (creditNote: CreditNoteRecord) => void;
+  onDelete: (creditNote: CreditNoteRecord) => void;
   /** Staff / Sub-User Access Control — hides Edit when the caller lacks
    * "credit_notes" edit permission. Defaults to `true` for existing
    * call sites. */
   canEdit?: boolean;
+  /** Delete is Creator-only (migration 048). */
+  canDelete?: boolean;
   /** Creator/Admin bypass for the 48-hour staff edit window (matches DB is_admin()). */
   isAdmin?: boolean;
 }
@@ -27,7 +30,9 @@ export default function CreditNoteTable({
   pageSize,
   onView,
   onEdit,
+  onDelete,
   canEdit = true,
+  canDelete = false,
   isAdmin = true,
 }: CreditNoteTableProps) {
   const columns: DataTableColumn<CreditNoteRecord>[] = [
@@ -88,6 +93,13 @@ export default function CreditNoteTable({
           variant: "outline",
           onClick: onEdit,
           hidden: (row) => !canStaffEditRecord(isAdmin, canEdit, row),
+        },
+        {
+          label: "Delete",
+          icon: Trash2,
+          variant: "destructive",
+          onClick: onDelete,
+          hidden: () => !canDelete,
         },
       ]}
     />
