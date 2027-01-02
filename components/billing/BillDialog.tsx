@@ -14,11 +14,13 @@ import { getCompany } from "@/components/services/company.service";
 import { getLRs, type LRRecord } from "@/components/services/lr.service";
 import { getPods, type PodRecord } from "@/components/services/pod.service";
 import { computeBillingLine, type WeightBasis } from "@/lib/calculations/billingCalculations";
+import { lrSearchNumbers, matchesLrSearch, matchesPodFilter, type PodFilter } from "@/lib/billLrFilter";
 import { amountInWords } from "@/lib/numberToWords";
 import { formatNextDocumentNumber } from "@/lib/permissions";
 import { validateBill, type Bill } from "./billing.schema";
 import type { BillLineInput } from "@/components/services/billing.service";
 import BillChargesEditor from "./BillChargesEditor";
+import BillLrFilterBar from "./BillLrFilterBar";
 import { chargesTotal, newChargeDraft, readChargeDrafts, type BillCharge, type BillChargeDraft } from "./billCharges";
 import BillOptionsStep, { WEIGHT_BASIS_LABEL } from "./BillOptionsStep";
 import BillRateFields from "./BillRateFields";
@@ -46,6 +48,7 @@ interface SelectableRow {
   rate: number;
   freight: number;
   ready: boolean;
+  hasPod: boolean;
 }
 
 function formatMoney(value: number): string {
@@ -82,6 +85,10 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   // `lrs.id` is `uuid` live (not `bigint`), so selected LR ids are strings.
   const [selectedLrIds, setSelectedLrIds] = useState<Set<string>>(new Set());
 
+  /** Only what the LR list shows; ticked LRs stay on the bill when hidden. */
+  const [lrSearch, setLrSearch] = useState("");
+  const [podFilter, setPodFilter] = useState<PodFilter>("all");
+
   const [formError, setFormError] = useState<string | null>(null);
   const [nextBillNumberPreview, setNextBillNumberPreview] = useState("");
 
@@ -99,6 +106,8 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     setPoNumber("");
     setBillDate("");
     setSelectedLrIds(new Set());
+    setLrSearch("");
+    setPodFilter("all");
     setFormError(null);
     setNextBillNumberPreview("");
 
@@ -154,7 +163,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
         // No rate yet: only the weight is known, and the freight stays 0.
         const billed = typed ?? { billRateType: "Per Ton (Loading)" as const, billRate: 0, guaranteedWeight: 0 };
         const line = computeBillingLine({ ...lr, ...billed }, pod, weightBasis ?? undefined);
-        return { lr, draft, typed, rateError, ...line };
+        return { lr, draft, typed, rateError, hasPod: Boolean(pod), ...line };
       });
   }, [lrs, pods, billingParty, weightBasis, commonRate, ownRates]);
 
@@ -162,6 +171,21 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     () => selectableRows.filter((row) => row.ready && selectedLrIds.has(String(row.lr.id))),
     [selectableRows, selectedLrIds]
   );
+
+  const shownRows = useMemo(() => {
+    const numbers = lrSearchNumbers(lrSearch);
+    return selectableRows.filter(
+      (row) => matchesPodFilter(podFilter, row.hasPod) && matchesLrSearch(numbers, row.lr.lrNumber)
+    );
+  }, [selectableRows, lrSearch, podFilter]);
+
+  const filtering = podFilter !== "all" || lrSearchNumbers(lrSearch).length > 0;
+  const hiddenTicked = filtering ? selectedRows.filter((row) => !shownRows.includes(row)).length : 0;
+
+  function showAllLrs() {
+    setLrSearch("");
+    setPodFilter("all");
+  }
 
   const totals = useMemo(() => {
     const totalWeight = selectedRows.reduce((sum, row) => sum + row.weight, 0);
@@ -449,15 +473,40 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
               </p>
             )}
 
+            <BillLrFilterBar
+              search={lrSearch}
+              onSearchChange={setLrSearch}
+              podFilter={podFilter}
+              onPodFilterChange={setPodFilter}
+              total={selectableRows.length}
+              withPod={selectableRows.filter((row) => row.hasPod).length}
+            />
+
+            {filtering && !dataLoading && (
+              <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                Showing {shownRows.length} of {selectableRows.length} LRs.
+                {hiddenTicked > 0 && (
+                  <span className="font-medium text-foreground">
+                    {hiddenTicked} ticked {hiddenTicked === 1 ? "LR is" : "LRs are"} hidden but still on this bill.
+                  </span>
+                )}
+                <Button type="button" variant="link" className="h-auto p-0" onClick={showAllLrs}>
+                  Show all
+                </Button>
+              </p>
+            )}
+
             <DataTable
               columns={columns}
-              data={selectableRows}
+              data={shownRows}
               rowKey={(row) => row.lr.id}
               loading={dataLoading}
-              emptyTitle="No unbilled LRs"
-              emptyDescription={billingParty
-                ? "Every LR of this billing party has already been billed."
-                : "Every LR has already been billed."}
+              emptyTitle={filtering && selectableRows.length > 0 ? "No LR found" : "No unbilled LRs"}
+              emptyDescription={filtering && selectableRows.length > 0
+                ? "No unbilled LR in this list matches the search or POD filter."
+                : billingParty
+                  ? "Every LR of this billing party has already been billed."
+                  : "Every LR has already been billed."}
               maxHeight="360px"
             />
           </div>
