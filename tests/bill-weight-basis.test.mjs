@@ -48,6 +48,6 @@ test("the printed heading names the weight; older bills keep WEIGHT", () => {
 test("only LRs that can be billed are saved, and the choice is stored", () => {
   const dialog = read("components/billing/BillDialog.tsx");
   assert.match(dialog, /const lrIds = selectedRows\.map/);
-  assert.match(dialog, /row\.ready && selectedLrIds\.has/);
+  assert.match(read("components/billing/useUnbilledLrs.ts"), /row\.ready && selectedLrIds\.has/);
   assert.match(read("components/services/billing.service.ts"), /weight_basis: values\.weightBasis \?\? null/);
 });

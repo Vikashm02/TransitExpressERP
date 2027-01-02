@@ -28,8 +28,9 @@ test("POD filter", () => {
 });
 
 test("filters change only the list: the bill is still made from every ticked LR", () => {
-  const source = readFileSync(new URL("../components/billing/BillDialog.tsx", import.meta.url), "utf8");
-  assert.match(source, /selectedRows = useMemo\(\s*\(\) => selectableRows\.filter\(\(row\) => row\.ready && selectedLrIds\.has/);
+  const read = (file) => readFileSync(new URL(`../components/billing/${file}`, import.meta.url), "utf8");
+  const source = read("BillDialog.tsx");
+  assert.match(read("useUnbilledLrs.ts"), /selectedRows = useMemo\(\s*\(\) => selectableRows\.filter\(\(row\) => row\.ready && selectedLrIds\.has/);
   const save = source.slice(source.indexOf("function handleSave"), source.indexOf("function handleCancel"));
   assert.doesNotMatch(save, /shownRows|podFilter|lrSearch/);
 });

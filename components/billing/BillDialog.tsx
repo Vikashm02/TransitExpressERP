@@ -7,25 +7,23 @@ import FormField from "@/components/ui/FormField";
 import FormDatePicker from "@/components/ui/FormDatePicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import { BillingPartySearchBox } from "@/components/lookup/searchBoxes";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import { getCompany } from "@/components/services/company.service";
 import { getLRs, type LRRecord } from "@/components/services/lr.service";
 import { getPods, type PodRecord } from "@/components/services/pod.service";
-import { computeBillingLine, type WeightBasis } from "@/lib/calculations/billingCalculations";
-import { lrSearchNumbers, matchesLrSearch, matchesPodFilter, type PodFilter } from "@/lib/billLrFilter";
+import type { WeightBasis } from "@/lib/calculations/billingCalculations";
 import { amountInWords } from "@/lib/numberToWords";
 import { formatNextDocumentNumber } from "@/lib/permissions";
 import { validateBill, type Bill } from "./billing.schema";
 import type { BillLineInput } from "@/components/services/billing.service";
 import BillChargesEditor from "./BillChargesEditor";
-import BillLrFilterBar from "./BillLrFilterBar";
 import { chargesTotal, newChargeDraft, readChargeDrafts, type BillCharge, type BillChargeDraft } from "./billCharges";
 import BillOptionsStep, { WEIGHT_BASIS_LABEL } from "./BillOptionsStep";
-import BillRateFields from "./BillRateFields";
 import RateCheckDialog, { type RateWarning } from "./RateCheckDialog";
-import { EMPTY_RATE_DRAFT, financialsMismatch, financialsRate, rateText, readRateDraft, type BillRate, type BillRateDraft } from "./billRates";
+import { EMPTY_RATE_DRAFT, type BillRateDraft } from "./billRates";
+import UnbilledLrList from "./UnbilledLrList";
+import { billLinesOf, missingRate, rateWarningsOf, useUnbilledLrs } from "./useUnbilledLrs";
 
 interface BillDialogProps {
   open: boolean;
@@ -35,20 +33,6 @@ interface BillDialogProps {
    * Company Master's Invoice numbering settings, exactly like LR Number
    * is generated in LRListPage.tsx, only after this dialog's data is valid. */
   onSubmit: (values: Bill, lines: BillLineInput[], charges: BillCharge[]) => void | Promise<void>;
-}
-
-interface SelectableRow {
-  lr: LRRecord;
-  /** What is typed for this LR (its own rate, else the bill's common one). */
-  draft: BillRateDraft;
-  /** The typed rate; null while it is blank or wrong. */
-  typed: BillRate | null;
-  rateError: string | null;
-  weight: number;
-  rate: number;
-  freight: number;
-  ready: boolean;
-  hasPod: boolean;
 }
 
 function formatMoney(value: number): string {
@@ -68,8 +52,6 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   const [step, setStep] = useState<"options" | "bill">("options");
   const [weightBasis, setWeightBasis] = useState<WeightBasis | null>(null);
   const [commonRate, setCommonRate] = useState<BillRateDraft>(EMPTY_RATE_DRAFT);
-  /** Rates typed for single LRs, by LR id. */
-  const [ownRates, setOwnRates] = useState<Record<string, BillRateDraft>>({});
   /** Set while asking about rates that differ from Financials. */
   const [pendingSave, setPendingSave] = useState<{ open: boolean; warnings: RateWarning[]; save: () => void } | null>(null);
   const [addCharges, setAddCharges] = useState(false);
@@ -82,12 +64,8 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   const [lrs, setLrs] = useState<LRRecord[]>([]);
   const [pods, setPods] = useState<PodRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
-  // `lrs.id` is `uuid` live (not `bigint`), so selected LR ids are strings.
-  const [selectedLrIds, setSelectedLrIds] = useState<Set<string>>(new Set());
-
-  /** Only what the LR list shows; ticked LRs stay on the bill when hidden. */
-  const [lrSearch, setLrSearch] = useState("");
-  const [podFilter, setPodFilter] = useState<PodFilter>("all");
+  const list = useUnbilledLrs({ lrs, pods, party: billingParty, weightBasis, commonRate });
+  const { selectedRows } = list;
 
   const [formError, setFormError] = useState<string | null>(null);
   const [nextBillNumberPreview, setNextBillNumberPreview] = useState("");
@@ -98,16 +76,13 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     setStep("options");
     setWeightBasis(null);
     setCommonRate(EMPTY_RATE_DRAFT);
-    setOwnRates({});
+    list.reset();
     setPendingSave(null);
     setAddCharges(false);
     setChargeDrafts([]);
     setBillingParty(null);
     setPoNumber("");
     setBillDate("");
-    setSelectedLrIds(new Set());
-    setLrSearch("");
-    setPodFilter("all");
     setFormError(null);
     setNextBillNumberPreview("");
 
@@ -140,52 +115,8 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- starts afresh only on opening
   }, [open]);
-
-  /** Every currently-unbilled LR of the selected Billing Party (all of them
-   * until one is selected), with its billable Weight/Rate/Freight
-   * (or `ready: false` when billing on unloading weight and there is no POD yet).
-   * Older LRs have no `billingPartyId`, so they match on the exact name. */
-  const selectableRows: SelectableRow[] = useMemo(() => {
-    const partyName = billingParty?.name.trim().toUpperCase() ?? "";
-    return lrs
-      .filter((lr) => lr.status !== "Billed")
-      .filter((lr) =>
-        !billingParty ||
-        (lr.billingPartyId != null
-          ? lr.billingPartyId === billingParty.id
-          : (lr.customer ?? "").trim().toUpperCase() === partyName)
-      )
-      .map((lr) => {
-        const pod = pods.find((record) => record.lrNumber === lr.lrNumber);
-        const draft = ownRates[String(lr.id)] ?? commonRate;
-        const { rate: typed, error: rateError } = readRateDraft(draft);
-        // No rate yet: only the weight is known, and the freight stays 0.
-        const billed = typed ?? { billRateType: "Per Ton (Loading)" as const, billRate: 0, guaranteedWeight: 0 };
-        const line = computeBillingLine({ ...lr, ...billed }, pod, weightBasis ?? undefined);
-        return { lr, draft, typed, rateError, hasPod: Boolean(pod), ...line };
-      });
-  }, [lrs, pods, billingParty, weightBasis, commonRate, ownRates]);
-
-  const selectedRows = useMemo(
-    () => selectableRows.filter((row) => row.ready && selectedLrIds.has(String(row.lr.id))),
-    [selectableRows, selectedLrIds]
-  );
-
-  const shownRows = useMemo(() => {
-    const numbers = lrSearchNumbers(lrSearch);
-    return selectableRows.filter(
-      (row) => matchesPodFilter(podFilter, row.hasPod) && matchesLrSearch(numbers, row.lr.lrNumber)
-    );
-  }, [selectableRows, lrSearch, podFilter]);
-
-  const filtering = podFilter !== "all" || lrSearchNumbers(lrSearch).length > 0;
-  const hiddenTicked = filtering ? selectedRows.filter((row) => !shownRows.includes(row)).length : 0;
-
-  function showAllLrs() {
-    setLrSearch("");
-    setPodFilter("all");
-  }
 
   const totals = useMemo(() => {
     const totalWeight = selectedRows.reduce((sum, row) => sum + row.weight, 0);
@@ -198,31 +129,7 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
     setBillingParty(record);
     setPoNumber(record.poNumber);
     // LRs ticked for another party are no longer listed; never bill them.
-    if (record.id !== billingParty?.id) setSelectedLrIds(new Set());
-  }
-
-  function toggleRow(row: SelectableRow) {
-    if (!row.ready) return;
-
-    // `row.lr.id` is declared `number` in `LRRecord` (a pre-existing,
-    // unrelated mismatch in lr.service.ts) but is actually the `uuid`
-    // string `lrs.id` at runtime — `String(...)` is a no-op on that real
-    // value, just a type-safe way to key this Billing-local `Set<string>`.
-    const id = String(row.lr.id);
-
-    setSelectedLrIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  }
-
-  function handleRateChange(row: SelectableRow, draft: BillRateDraft) {
-    setOwnRates((current) => ({ ...current, [String(row.lr.id)]: draft }));
+    if (record.id !== billingParty?.id) list.clearTicks();
   }
 
   function handleSave() {
@@ -245,9 +152,9 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
       return;
     }
 
-    const unrated = selectedRows.find((row) => !row.typed);
-    if (unrated) {
-      setFormError(`${unrated.lr.lrNumber}: ${unrated.rateError}`);
+    const rateProblem = missingRate(selectedRows);
+    if (rateProblem) {
+      setFormError(rateProblem);
       return;
     }
 
@@ -259,17 +166,8 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
 
     setFormError(null);
 
-    const lines: BillLineInput[] = selectedRows.map((row) => ({
-      lrId: String(row.lr.id),
-      weight: row.weight,
-      rate: row.rate,
-      freight: row.freight,
-    }));
-
-    const warnings = selectedRows.flatMap((row) => {
-      const text = row.typed && financialsMismatch(row.lr, row.typed);
-      return text ? [{ lrNumber: row.lr.lrNumber, text }] : [];
-    });
+    const lines = billLinesOf(selectedRows);
+    const warnings = rateWarningsOf(selectedRows);
     if (warnings.length > 0) {
       setPendingSave({ open: true, warnings, save: () => onSubmit(values, lines, charges) });
       return;
@@ -281,81 +179,6 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
   function handleCancel() {
     onOpenChange(false);
   }
-
-  const columns: DataTableColumn<SelectableRow>[] = [
-    {
-      key: "select",
-      header: "",
-      width: "36px",
-      render: (row) => (
-        <input
-          type="checkbox"
-          className="h-4 w-4 accent-primary disabled:cursor-not-allowed disabled:opacity-40"
-          checked={selectedLrIds.has(String(row.lr.id))}
-          disabled={!row.ready}
-          onChange={() => toggleRow(row)}
-        />
-      ),
-    },
-    { key: "lrNumber", header: "LR No.", render: (row) => row.lr.lrNumber },
-    { key: "lrDate", header: "LR Date", render: (row) => row.lr.lrDate },
-    // Every row is the chosen party's, so its name only takes space once it is chosen.
-    ...(billingParty
-      ? []
-      : [{ key: "billingParty", header: "Billing Party", render: (row: SelectableRow) => row.lr.customer || "—" }]),
-    { key: "consignee", header: "Consignee", render: (row) => row.lr.consignee },
-    {
-      key: "route",
-      header: "Route",
-      render: (row) => `${row.lr.from || "—"} → ${row.lr.to || "—"}`,
-    },
-    { key: "vehicleNumber", header: "Vehicle", render: (row) => row.lr.vehicleNumber },
-    {
-      key: "financialsRate",
-      mobile: "summary",
-      header: "Financials Rate",
-      render: (row) => {
-        const saved = financialsRate(row.lr);
-        return saved ? rateText(saved) : <span className="text-muted-foreground">Not added yet</span>;
-      },
-    },
-    {
-      key: "weight",
-      mobile: "summary",
-      header: weightBasis ? WEIGHT_BASIS_LABEL[weightBasis] : "Weight",
-      align: "right",
-      render: (row) => (row.ready ? row.weight.toFixed(2) : "—"),
-    },
-    {
-      key: "rate",
-      mobile: "summary",
-      header: "Bill Rate",
-      align: "right",
-      // Typed only for the ticked LRs; the others show what they would get.
-      render: (row) =>
-        row.ready && selectedLrIds.has(String(row.lr.id)) ? (
-          <BillRateFields
-            compact
-            name={row.lr.lrNumber}
-            value={row.draft}
-            onChange={(draft) => handleRateChange(row, draft)}
-            disabled={loading}
-          />
-        ) : row.typed ? rateText(row.typed) : "—",
-    },
-    {
-      key: "freight",
-      mobile: "summary",
-      header: "Freight",
-      align: "right",
-      render: (row) =>
-        row.ready ? (
-          row.typed ? formatMoney(row.freight) : "—"
-        ) : (
-          <span className="text-xs font-medium text-warning">Pending POD</span>
-        ),
-    },
-  ];
 
   if (step === "options") {
     return (
@@ -467,47 +290,12 @@ export default function BillDialog({ open, onOpenChange, loading = false, onSubm
               {billingParty ? `Unbilled LRs of ${billingParty.name}` : "Unbilled LRs"}
             </h3>
 
-            {weightBasis === "unloading" && (
-              <p className="text-sm text-muted-foreground">
-                LRs marked &ldquo;Pending POD&rdquo; have no unloading weight yet. Enter the POD first to bill them.
-              </p>
-            )}
-
-            <BillLrFilterBar
-              search={lrSearch}
-              onSearchChange={setLrSearch}
-              podFilter={podFilter}
-              onPodFilterChange={setPodFilter}
-              total={selectableRows.length}
-              withPod={selectableRows.filter((row) => row.hasPod).length}
-            />
-
-            {filtering && !dataLoading && (
-              <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-                Showing {shownRows.length} of {selectableRows.length} LRs.
-                {hiddenTicked > 0 && (
-                  <span className="font-medium text-foreground">
-                    {hiddenTicked} ticked {hiddenTicked === 1 ? "LR is" : "LRs are"} hidden but still on this bill.
-                  </span>
-                )}
-                <Button type="button" variant="link" className="h-auto p-0" onClick={showAllLrs}>
-                  Show all
-                </Button>
-              </p>
-            )}
-
-            <DataTable
-              columns={columns}
-              data={shownRows}
-              rowKey={(row) => row.lr.id}
+            <UnbilledLrList
+              list={list}
+              weightBasis={weightBasis}
+              hasParty={billingParty !== null}
               loading={dataLoading}
-              emptyTitle={filtering && selectableRows.length > 0 ? "No LR found" : "No unbilled LRs"}
-              emptyDescription={filtering && selectableRows.length > 0
-                ? "No unbilled LR in this list matches the search or POD filter."
-                : billingParty
-                  ? "Every LR of this billing party has already been billed."
-                  : "Every LR has already been billed."}
-              maxHeight="360px"
+              disabled={loading}
             />
           </div>
 

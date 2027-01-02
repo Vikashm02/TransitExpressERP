@@ -74,3 +74,14 @@ export function computeBillingLine(lr: LRRecord, pod: PodRecord | undefined, bas
       return { ready: false, weight: 0, rate, freight: 0 };
   }
 }
+
+/**
+ * Which weight an existing bill was made on, told from its own lines. null when
+ * it is not certain: a line matches neither weight, or every line matches both.
+ */
+export function weightBasisOfLines(lines: { weight: number; loadingWeight?: number; unloadingWeight?: number }[]): WeightBasis | null {
+  const all = (key: "loadingWeight" | "unloadingWeight") =>
+    lines.length > 0 && lines.every((line) => Math.abs(line.weight - Number(line[key] ?? NaN)) < 0.0005);
+  const loading = all("loadingWeight");
+  return loading === all("unloadingWeight") ? null : loading ? "loading" : "unloading";
+}

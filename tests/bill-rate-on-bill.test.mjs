@@ -38,7 +38,7 @@ test("Financials is compared on rate, type and guaranteed weight", () => {
 });
 
 test("the typed rate never goes to the LR or Financials", () => {
-  for (const file of ["BillDialog.tsx", "BillRateFields.tsx", "RateCheckDialog.tsx", "billRates.ts", "BillingBulkUploadDialog.tsx"]) {
+  for (const file of ["BillDialog.tsx", "EditBillDialog.tsx", "UnbilledLrList.tsx", "useUnbilledLrs.ts", "BillRateFields.tsx", "RateCheckDialog.tsx", "billRates.ts", "BillingBulkUploadDialog.tsx"]) {
     assert.doesNotMatch(read(`components/billing/${file}`), /updateLR|updateLrFinancials|update_lr_financials|LorryExpense\(/, file);
   }
   assert.match(read("components/billing/BillingListPage.tsx"), /updateLR\(lr\.id, \{ \.\.\.lr, status: "Billed" \}\)/);
