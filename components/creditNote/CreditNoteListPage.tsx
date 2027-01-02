@@ -3,14 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
-import { fullMoney } from "@/lib/shortMoney";
+import { noteMonths } from "@/lib/billingOverview";
+import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, FileMinus2, IndianRupee, Upload } from "lucide-react";
+import { FileDown, FileMinus2, Upload } from "lucide-react";
 
 import PageHeader from "@/components/ui/PageHeader";
+import MonthBars from "@/components/common/MonthBars";
+import MonthChips from "@/components/common/MonthChips";
 import SearchToolbar from "@/components/common/SearchToolbar";
-import StatCard from "@/components/ui/StatCard";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import CreditNoteDialog, { type CreditNoteDialogMode } from "./CreditNoteDialog";
 import CreditNoteBulkUploadDialog from "./CreditNoteBulkUploadDialog";
@@ -35,6 +37,7 @@ const CREDIT_NOTE_EXPORT_COLUMNS: ExportColumn<CreditNoteRecord>[] = [
   { header: "Credit Note Number", value: (r) => r.creditNoteNumber },
   { header: "Billing Party", value: (r) => r.billingPartyName },
   { header: "Date", value: (r) => r.noteDate },
+  { header: "Against Bill Number", value: (r) => r.billNumbers.join(", ") },
   { header: "Total Amount Received", value: (r) => r.amount },
   { header: "Discount / Deduction", value: (r) => r.deduction },
   { header: "GST (%)", value: (r) => r.gstPercentage },
@@ -54,6 +57,8 @@ export default function CreditNoteListPage() {
   const [creditNotes, setCreditNotes] = useState<CreditNoteRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  /** "2026-12" = only notes dated in that month; "" = all. */
+  const [month, setMonth] = useState("");
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<CreditNoteDialogMode>("create");
@@ -86,10 +91,11 @@ export default function CreditNoteListPage() {
     const query = search.trim().toLowerCase();
 
     return creditNotes.filter((note) => {
+      if (month && !note.noteDate.startsWith(month)) return false;
       if (!query) return true;
-      return matchesListSearch(query, [note.creditNoteNumber, note.noteDate, note.billingPartyName, note.amount, note.deduction, note.netAmount]);
+      return matchesListSearch(query, [note.creditNoteNumber, note.noteDate, note.billingPartyName, note.amount, note.deduction, note.netAmount, note.billNumbers.join(", "), note.remarks]);
     });
-  }, [creditNotes, search]);
+  }, [creditNotes, search, month]);
 
   const stats = useMemo(() => {
     const totalAmount = creditNotes.reduce((sum, note) => sum + note.amount, 0);
@@ -97,6 +103,10 @@ export default function CreditNoteListPage() {
     const totalNet = creditNotes.reduce((sum, note) => sum + note.netAmount, 0);
     return { totalAmount, totalDeduction, totalNet };
   }, [creditNotes]);
+
+  const months = useMemo(() => noteMonths(creditNotes.map((note) => ({ date: note.noteDate, amount: note.amount })), new Date()), [creditNotes]);
+  const thisMonth = months[months.length - 1];
+  const shownTotal = filteredCreditNotes.reduce((sum, note) => sum + note.amount, 0);
 
   function handleAdd() {
     setActiveCreditNote(null);
@@ -189,36 +199,34 @@ export default function CreditNoteListPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Credit Note"
         buttonText="Create Credit Note"
         onAdd={handleAdd}
         showAddButton={canCreate}
-      />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          icon={FileMinus2}
-          title="Total Credit Notes"
-          value={creditNotes.length}
+        icon={FileMinus2}
+        loading={loading && creditNotes.length === 0}
+        total={{ label: "Total received", value: shortMoney(stats.totalAmount), title: fullMoney(stats.totalAmount) }}
+        stats={[
+          { label: "Credit notes", value: creditNotes.length },
+          { label: "Deductions", value: shortMoney(stats.totalDeduction), title: fullMoney(stats.totalDeduction) },
+          { label: "This month", value: shortMoney(thisMonth.total), title: fullMoney(thisMonth.total) },
+        ]}
+      >
+        <MonthBars
+          noun="credit notes"
+          months={months}
+          month={month}
+          onMonthChange={setMonth}
+          loading={loading && creditNotes.length === 0}
         />
-        <StatCard
-          icon={IndianRupee}
-          title="Total Deduction"
-          value={`₹ ${stats.totalDeduction.toFixed(2)}`}
-        />
-        <StatCard
-          icon={IndianRupee}
-          title="Total Net Credit"
-          value={`₹ ${stats.totalNet.toFixed(2)}`}
-        />
-      </div>
+      </PageHeader>
 
       <SearchToolbar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search credit note no., date, billing party, amount..."
+        placeholder="Search credit note no., bill no., party, date, amount"
         onRefresh={loadCreditNotes}
         onExport={handleExport}
         actions={[
@@ -237,7 +245,17 @@ export default function CreditNoteListPage() {
         ]}
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <MonthChips label="Show credit notes of" total={creditNotes.length} months={months} month={month} onMonthChange={setMonth} />
+        {(search.trim() || month) && !loading && (
+          <p className="text-sm whitespace-nowrap text-muted-foreground tabular-nums" title={fullMoney(shownTotal)}>
+            {filteredCreditNotes.length.toLocaleString("en-IN")} found · {shortMoney(shownTotal)}
+          </p>
+        )}
+      </div>
+
       <CreditNoteTable
+        key={`${search.trim()}|${month}`}
         creditNotes={filteredCreditNotes}
         loading={loading}
         pageSize={PAGE_SIZE}

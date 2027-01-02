@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Building2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
@@ -247,6 +248,9 @@ export default function CompanyForm() {
     <div className="space-y-6">
       <PageHeader
         title="Company"
+        subtitle="Name, address, logo and document numbering used on LRs, bills and challans."
+        icon={Building2}
+        buttonIcon={Save}
         buttonText={saving ? "Saving..." : "Save Company"}
         onAdd={handleSave}
         disabled={loading || saving}

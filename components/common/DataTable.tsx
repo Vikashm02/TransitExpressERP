@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -21,6 +21,8 @@ import {
 import { Button, type buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import StatusBadge from "@/components/ui/StatusBadge";
+import { dateText } from "@/lib/dateText";
+import { partyColor, partyInitials } from "@/lib/partyAvatar";
 import { cn } from "@/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 
@@ -86,6 +88,8 @@ interface DataTableProps<T> {
   /** Per-row action buttons (Edit / Delete / etc). On desktop they render
    * directly under the record; on mobile they stay under the card. */
   actions?: DataTableAction<T>[];
+  /** Coloured initials in front of the first column, e.g. the party's. */
+  avatar?: (row: T) => { id: number; name: string } | null;
   /** Extra info shown at the right end of the action strip (e.g. LR count badges). */
   actionsAside?: (row: T) => React.ReactNode;
 
@@ -126,23 +130,10 @@ interface DataTableProps<T> {
 
 const DEFAULT_LOADING_ROWS = 5;
 
-/**
- * Premium action control zone — deliberately stronger than a pale table wash
- * so staff instantly see the control bar. Same Transjit primary family only.
- */
-const ACTION_STRIP_CLASS = cn(
-  "flex flex-wrap items-center gap-2.5 transition-colors",
-  "border-t border-primary/25",
-  "border-l-[3px] border-l-primary",
-  "bg-primary/[0.10] hover:bg-primary/[0.14]"
-);
-
-/** Contained action chips inside the strip (non-destructive). */
+/** Action buttons under a record: white chips on a soft bar, so they stand out. */
 const ACTION_BUTTON_CLASS = cn(
-  "border-border/80 bg-card text-foreground",
-  "shadow-sm shadow-primary/5",
-  "hover:border-primary/40 hover:bg-primary/[0.12] hover:text-primary",
-  "hover:shadow-md hover:shadow-primary/10"
+  "border-border/80 bg-card text-foreground shadow-xs",
+  "hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
 );
 
 /** Identity / contact fields — empty values get a subtle "Missing" pill. */
@@ -265,6 +256,7 @@ export default function DataTable<T extends Record<string, any>>({
   emptyDescription,
   emptyIcon: EmptyIcon = Inbox,
   actions,
+  avatar,
   actionsAside,
   onRowClick,
   getRowClassName,
@@ -406,6 +398,11 @@ export default function DataTable<T extends Record<string, any>>({
       return <EmptyValueHint important={empty === "important"} />;
     }
 
+    // "2026-12-25" reads as "25 Dec 2026"; sorting still uses the stored value.
+    if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return <span className="whitespace-nowrap">{dateText(raw)}</span>;
+    }
+
     return raw;
   }
 
@@ -419,6 +416,19 @@ export default function DataTable<T extends Record<string, any>>({
     return aside ? <div className="ml-auto flex flex-wrap items-center gap-2">{aside}</div> : null;
   }
 
+  function renderAvatar(row: T, className: string) {
+    const person = avatar?.(row);
+    if (!person) return null;
+    return (
+      <span
+        aria-hidden
+        className={cn("flex shrink-0 items-center justify-center font-bold", partyColor(person.id), className)}
+      >
+        {partyInitials(person.name)}
+      </span>
+    );
+  }
+
   function renderActionButtons(row: T) {
     return visibleActionsFor(row).map((action) => {
       const ActionIcon = action.icon;
@@ -428,11 +438,7 @@ export default function DataTable<T extends Record<string, any>>({
           key={action.label}
           size="sm"
           variant={action.variant ?? "outline"}
-          className={
-            isDestructive
-              ? "shadow-sm hover:shadow-md"
-              : ACTION_BUTTON_CLASS
-          }
+          className={isDestructive ? undefined : ACTION_BUTTON_CLASS}
           onClick={() => action.onClick(row)}
         >
           {ActionIcon && <ActionIcon className="h-3.5 w-3.5" />}
@@ -442,15 +448,35 @@ export default function DataTable<T extends Record<string, any>>({
     });
   }
 
+  /** Phone: the actions fill the bottom of the card, easy to tap. */
+  function renderMobileActions(row: T) {
+    return visibleActionsFor(row).map(({ label, icon: ActionIcon, variant, onClick }) => (
+      <button
+        key={label}
+        type="button"
+        onClick={() => onClick(row)}
+        className={cn(
+          "flex min-h-13 flex-col items-center justify-center gap-1 px-1 text-center text-[0.7rem] leading-tight font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          variant === "destructive"
+            ? "text-destructive active:bg-destructive/15"
+            : "text-foreground active:bg-primary/15 active:text-primary"
+        )}
+      >
+        {ActionIcon && <ActionIcon aria-hidden className="size-4" />}
+        {label}
+      </button>
+    ));
+  }
+
   return (
-    <div className={cn("erp-panel overflow-hidden", className)}>
+    <div className={cn("space-y-2.5", className)}>
       {searchable && (
-        <div className="border-b p-3">
-          <div className="relative max-w-sm">
-            <Search className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <div>
+          <div className="relative">
+            <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 
             <Input
-              className="pl-8"
+              className="h-10 pl-9"
               value={searchValue}
               placeholder={searchPlaceholder}
               onChange={(e) => onSearchChange?.(e.target.value)}
@@ -463,12 +489,12 @@ export default function DataTable<T extends Record<string, any>>({
        * actions render on a second row directly under that record so
        * staff do not need to scroll horizontally to reach them. */}
       <div
-        className="hidden overflow-auto md:block"
+        className="erp-panel hidden overflow-auto md:block"
         style={maxHeight ? { maxHeight } : undefined}
       >
         <Table>
           <TableHeader>
-            <TableRow className={stickyHeader ? "sticky top-0 z-10 border-b bg-surface-muted/95 backdrop-blur-sm" : "bg-surface-muted/40"}>
+            <TableRow className={stickyHeader ? "sticky top-0 z-10 border-b bg-surface-muted/95 backdrop-blur-sm hover:bg-surface-muted/95" : "bg-surface-muted/60 hover:bg-surface-muted/60"}>
               {columns.map((column) => {
                 const isActive = activeSort?.key === column.key;
                 const canSort = sortable && column.sortable;
@@ -480,7 +506,7 @@ export default function DataTable<T extends Record<string, any>>({
                     className={cn(
                       // Keep headers readable; allow wrap if a label is long,
                       // overriding ui/table whitespace-nowrap.
-                      "whitespace-normal break-words [overflow-wrap:anywhere]",
+                      "h-11 whitespace-normal break-words text-xs font-semibold text-muted-foreground [overflow-wrap:anywhere] first:pl-4 last:pr-4",
                       column.align === "right" && "text-right",
                       column.align === "center" && "text-center",
                       canSort && "cursor-pointer select-none hover:text-foreground",
@@ -508,9 +534,9 @@ export default function DataTable<T extends Record<string, any>>({
             </TableRow>
           </TableHeader>
 
-          <TableBody>
-            {loading ? (
-              Array.from({ length: loadingRows }).map((_, rowIndex) => (
+          {loading ? (
+            <TableBody>
+              {Array.from({ length: loadingRows }).map((_, rowIndex) => (
                 <TableRow key={`skeleton-${rowIndex}`}>
                   {Array.from({ length: Math.max(columnCount, 1) }).map((__, cellIndex) => (
                     <TableCell key={cellIndex}>
@@ -518,8 +544,10 @@ export default function DataTable<T extends Record<string, any>>({
                     </TableCell>
                   ))}
                 </TableRow>
-              ))
-            ) : pagedData.length === 0 ? (
+              ))}
+            </TableBody>
+          ) : pagedData.length === 0 ? (
+            <TableBody>
               <TableRow>
                 <TableCell
                   colSpan={Math.max(columnCount, 1)}
@@ -538,24 +566,24 @@ export default function DataTable<T extends Record<string, any>>({
                   </div>
                 </TableCell>
               </TableRow>
-            ) : (
+            </TableBody>
+          ) : (
               pagedData.map((row, index) => {
                 const key = rowKey ? rowKey(row, index) : index;
                 const selected = selectedRowKey != null && selectedRowKey === key;
                 const rowActions = visibleActionsFor(row);
                 const showStrip = rowActions.length > 0 || Boolean(actionsAside?.(row));
                 const rowClassName = cn(
-                  onRowClick && "cursor-pointer hover:bg-muted/60",
+                  "border-b-0 hover:bg-transparent",
+                  onRowClick && "cursor-pointer",
                   selected && "bg-primary/8 ring-1 ring-inset ring-primary/25",
                   getRowClassName?.(row)
                 );
                 return (
-                <Fragment key={key}>
+                // One body per record, so hovering lights up its data and its buttons together.
+                <tbody key={key} className="border-b transition-colors last:border-b-0 hover:bg-primary/[0.035]">
                 <TableRow
-                  className={cn(
-                    rowClassName,
-                    showStrip && "border-b-0 hover:bg-muted/60"
-                  )}
+                  className={rowClassName}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   onKeyDown={
                     onRowClick
@@ -570,18 +598,26 @@ export default function DataTable<T extends Record<string, any>>({
                   tabIndex={onRowClick ? 0 : undefined}
                   role={onRowClick ? "button" : undefined}
                 >
-                  {columns.map((column) => (
+                  {columns.map((column, columnIndex) => (
                     <TableCell
                       key={column.key}
                       className={cn(
+                        "pt-3 first:pl-4 last:pr-4",
+                        showStrip ? "pb-2" : "pb-3",
                         desktopCellClassName(column as DataTableColumn<unknown>),
+                        avatar && "align-middle",
                         column.align === "right" && "text-right",
                         column.align === "center" && "text-center",
                         column.className
                       )}
                     >
-                      {renderCellValue(column, row, index) ?? (
-                        <span className="text-muted-foreground">—</span>
+                      {columnIndex === 0 && avatar ? (
+                        <span className="flex items-center gap-3">
+                          {renderAvatar(row, "size-9 rounded-lg text-xs")}
+                          <span className="min-w-0">{renderCellValue(column, row, index)}</span>
+                        </span>
+                      ) : (
+                        renderCellValue(column, row, index) ?? <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                   ))}
@@ -589,7 +625,7 @@ export default function DataTable<T extends Record<string, any>>({
                 {showStrip && (
                   <TableRow
                     className={cn(
-                      "border-b hover:bg-transparent",
+                      "border-b-0 hover:bg-transparent",
                       // Preserve module row styling (e.g. draft highlight)
                       // without inheriting data-row pointer/hover chrome.
                       getRowClassName?.(row)
@@ -601,10 +637,7 @@ export default function DataTable<T extends Record<string, any>>({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div
-                        className={cn(
-                          ACTION_STRIP_CLASS,
-                          "rounded-br-lg px-4 py-3"
-                        )}
+                        className="mx-3 mb-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-primary/[0.06] p-1.5"
                       >
                         {renderActionButtons(row)}
                         {renderActionsAside(row)}
@@ -612,11 +645,10 @@ export default function DataTable<T extends Record<string, any>>({
                     </TableCell>
                   </TableRow>
                 )}
-                </Fragment>
+                </tbody>
               );
               })
-            )}
-          </TableBody>
+          )}
         </Table>
       </div>
 
@@ -624,18 +656,18 @@ export default function DataTable<T extends Record<string, any>>({
        * same data/actions/permission-driven `hidden` rules, just laid
        * out vertically so nothing gets clipped on a phone width. */}
       <div
-        className="divide-y overflow-auto md:hidden"
+        className="space-y-2.5 overflow-auto md:hidden"
         style={maxHeight ? { maxHeight } : undefined}
       >
         {loading ? (
           Array.from({ length: loadingRows }).map((_, rowIndex) => (
-            <div key={`mobile-skeleton-${rowIndex}`} className="space-y-2 p-4">
+            <div key={`mobile-skeleton-${rowIndex}`} className="erp-panel space-y-2 p-4">
               <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
               <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
             </div>
           ))
         ) : pagedData.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-4 py-14 text-center">
+          <div className="erp-panel flex flex-col items-center justify-center gap-2 px-4 py-14 text-center">
             <EmptyIcon className="h-8 w-8 text-muted-foreground/50" />
             <p className="text-sm font-medium text-foreground">
               {emptyTitle}
@@ -654,8 +686,8 @@ export default function DataTable<T extends Record<string, any>>({
             <div
               key={key}
               className={cn(
-                "space-y-3 p-4",
-                onRowClick && "cursor-pointer hover:bg-muted/40",
+                "erp-panel space-y-3 overflow-hidden p-4",
+                onRowClick && "cursor-pointer",
                 selected && "bg-primary/8 ring-1 ring-inset ring-primary/25",
                 getRowClassName?.(row)
               )}
@@ -673,10 +705,11 @@ export default function DataTable<T extends Record<string, any>>({
               tabIndex={onRowClick ? 0 : undefined}
               role={onRowClick ? "button" : undefined}
             >
-              <div className="flex items-start justify-between gap-3">
-                <p className="min-w-0 truncate text-sm font-semibold text-foreground">
+              <div className="flex items-center gap-3">
+                {renderAvatar(row, "size-10 rounded-xl text-sm")}
+                <div className="min-w-0 flex-1 text-base font-semibold break-words text-foreground">
                   {renderCellValue(titleColumn, row, index)}
-                </p>
+                </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   {topColumns.map((column) => (
@@ -758,20 +791,20 @@ export default function DataTable<T extends Record<string, any>>({
               )}
 
               {(hasActions || actionColumns.length > 0 || Boolean(actionsAside?.(row))) && (
-                <div
-                  className={cn(
-                    ACTION_STRIP_CLASS,
-                    "-mx-4 -mb-4 mt-1 rounded-b-xl px-4 py-3"
+                <div className="-mx-4 -mb-4 border-t bg-muted/40" onClick={(e) => e.stopPropagation()}>
+                  {(actionColumns.length > 0 || Boolean(actionsAside?.(row))) && (
+                    <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5 last:border-b-0">
+                      {actionColumns.map((column) => (
+                        <span key={column.key} className="inline-flex">
+                          {renderCellValue(column, row, index)}
+                        </span>
+                      ))}
+                      {renderActionsAside(row)}
+                    </div>
                   )}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {renderActionButtons(row)}
-                  {actionColumns.map((column) => (
-                    <span key={column.key} className="inline-flex">
-                      {renderCellValue(column, row, index)}
-                    </span>
-                  ))}
-                  {renderActionsAside(row)}
+                  {visibleActionsFor(row).length > 0 && (
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))]">{renderMobileActions(row)}</div>
+                  )}
                 </div>
               )}
             </div>
@@ -781,7 +814,7 @@ export default function DataTable<T extends Record<string, any>>({
       </div>
 
       {showPagination && !loading && pagedData.length > 0 && (
-        <div className="flex flex-col items-center justify-between gap-3 border-t px-4 py-3 sm:flex-row">
+        <div className="flex flex-col items-center justify-between gap-3 px-1 pt-1 sm:flex-row">
           <p className="text-sm text-muted-foreground">
             Page {activePage} of {totalPages} &middot; {totalCount} total
           </p>

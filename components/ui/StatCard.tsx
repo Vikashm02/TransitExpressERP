@@ -1,6 +1,7 @@
 import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { partyColor } from "@/lib/partyAvatar";
 import { cn } from "@/lib/utils";
 
 export interface StatCardTrend {
@@ -13,6 +14,8 @@ interface StatCardProps {
   icon?: LucideIcon;
   title: string;
   value: string | number;
+  /** Shown on hover, e.g. the exact amount behind a short one. */
+  valueTitle?: string;
   subtitle?: string;
   trend?: StatCardTrend;
   className?: string;
@@ -22,6 +25,11 @@ interface StatCardProps {
    * - text: smaller wrapping size for long names / period labels
    */
   valuePresentation?: "default" | "number" | "text";
+}
+
+/** Cards side by side get different colours; the same card keeps its own. */
+function statTone(title: string): string {
+  return partyColor([...title].reduce((sum, letter) => sum + letter.charCodeAt(0), 0));
 }
 
 const TREND_STYLES: Record<
@@ -49,6 +57,7 @@ export default function StatCard({
   icon: Icon,
   title,
   value,
+  valueTitle,
   subtitle,
   trend,
   className,
@@ -60,18 +69,23 @@ export default function StatCard({
   return (
     <Card
       className={cn(
-        "relative overflow-hidden transition-shadow duration-200 hover:shadow-md",
+        "transition-shadow duration-200 hover:shadow-md",
         className
       )}
     >
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-primary/70 to-highlight" />
-      <CardContent className="flex items-start justify-between gap-4 pt-1">
-        <div className="min-w-0 space-y-1.5">
-          <p className="truncate text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <CardContent className="flex items-start gap-3.5">
+        {Icon && (
+          <div aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", statTone(title))}>
+            <Icon className="size-5" />
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-sm font-medium break-words text-muted-foreground">
             {title}
           </p>
 
-          <p className={VALUE_PRESENTATION_CLASS[valuePresentation]}>{value}</p>
+          <p className={VALUE_PRESENTATION_CLASS[valuePresentation]} title={valueTitle}>{value}</p>
 
           {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
 
@@ -83,11 +97,6 @@ export default function StatCard({
           )}
         </div>
 
-        {Icon && (
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
-            <Icon className="size-5" />
-          </div>
-        )}
       </CardContent>
     </Card>
   );

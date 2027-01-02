@@ -1,13 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import PageHeader from "@/components/ui/PageHeader";
+import { partyColor } from "@/lib/partyAvatar";
+import { cn } from "@/lib/utils";
 import {
   Activity,
+  BarChart3,
+  ChevronRight,
   FileText,
   IndianRupee,
+  type LucideIcon,
   Package,
   Users,
-  type LucideIcon,
 } from "lucide-react";
 
 interface ReportLink {
@@ -70,26 +75,28 @@ const SUPPLY_INTELLIGENCE_REPORTS: ReportLink[] = [
   },
 ];
 
-function ReportCardGrid({ reports }: { reports: ReportLink[] }) {
+/** `first` keeps the card colours running on from the section above. */
+function ReportCardGrid({ reports, first = 0 }: { reports: ReportLink[]; first?: number }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      {reports.map((report) => {
+      {reports.map((report, index) => {
         const Icon = report.icon;
         return (
           <Link
             key={report.href}
             href={report.href}
-            className="flex items-start gap-4 rounded-xl border bg-card p-6 shadow-sm transition-colors hover:bg-accent"
+            className="group flex items-center gap-4 rounded-xl border bg-card p-4 shadow-sm outline-none transition hover:border-primary/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
           >
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div className={cn("flex size-12 shrink-0 items-center justify-center rounded-xl", partyColor(first + index))}>
               <Icon className="size-5" />
             </div>
-            <div className="min-w-0">
-              <p className="font-semibold text-foreground">{report.title}</p>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-foreground group-hover:text-primary">{report.title}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {report.description}
               </p>
             </div>
+            <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-primary" />
           </Link>
         );
       })}
@@ -105,15 +112,11 @@ function ReportCardGrid({ reports }: { reports: ReportLink[] }) {
 export default function ReportsHomePage() {
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          Reports
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Read-only reports for Admin/Accounts. View on screen, or download/share
-          as PDF or Excel.
-        </p>
-      </div>
+      <PageHeader
+        title="Reports"
+        subtitle="View on screen, or download and share as PDF or Excel. Reports never change any data."
+        icon={BarChart3}
+      />
 
       <section className="space-y-3">
         <div>
@@ -137,7 +140,7 @@ export default function ReportsHomePage() {
             Billing, outstanding, LR summary, and staff activity.
           </p>
         </div>
-        <ReportCardGrid reports={OPERATIONAL_REPORTS} />
+        <ReportCardGrid reports={OPERATIONAL_REPORTS} first={2} />
       </section>
     </div>
   );

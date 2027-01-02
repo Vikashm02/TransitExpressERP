@@ -14,6 +14,8 @@ export interface LedgerEntry {
   reference: string;
   debit: number;
   credit: number;
+  /** Credit Notes only: the bills the payment is for. Shown, never calculated with. */
+  billNumbers?: string[];
 }
 
 export interface LedgerRow extends LedgerEntry {
@@ -99,6 +101,7 @@ export async function getLedgerStatement(
       reference: note.creditNoteNumber,
       debit: 0,
       credit: note.amount,
+      billNumbers: note.billNumbers,
     });
   }
 

@@ -5,7 +5,7 @@ import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColum
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { Banknote, FileDown, HandCoins, IndianRupee, Upload, Wallet } from "lucide-react";
+import { Banknote, FileDown, HandCoins, Upload, Wallet } from "lucide-react";
 import PayAdvancesDialog, { type PayMode } from "./PayAdvancesDialog";
 import PaymentReceiptShareDialog from "./PaymentReceiptShareDialog";
 
@@ -14,7 +14,7 @@ import LearningPageChrome from "@/components/help/LearningPageChrome";
 import { financialsPageHelp } from "@/lib/help";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import StatCard from "@/components/ui/StatCard";
+import { fullMoney } from "@/lib/shortMoney";
 import FormField from "@/components/ui/FormField";
 import FormDatePicker from "@/components/ui/FormDatePicker";
 import FormSelect from "@/components/ui/FormSelect";
@@ -474,6 +474,13 @@ export default function LorryExpenseListPage() {
       <PageHeader
         title="Financials"
         buttonText="Add Financials"
+        icon={Wallet}
+        total={{ label: "Balance payable", value: fullMoney(stats.totalBalancePayable) }}
+        stats={[
+          { label: "LRs with Financials", value: stats.count },
+          { label: "Total expenses", value: fullMoney(stats.totalExpenses) },
+        ]}
+        loading={loading && stats.count === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
         extraActions={
@@ -499,23 +506,9 @@ export default function LorryExpenseListPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard icon={Wallet} title="LRs with Financials" value={stats.count} />
-        <StatCard
-          icon={IndianRupee}
-          title="Total Expenses"
-          value={money(stats.totalExpenses)}
-        />
-        <StatCard
-          icon={IndianRupee}
-          title="Total Balance Payable"
-          value={money(stats.totalBalancePayable)}
-        />
-      </div>
-
-      <div className="rounded-xl border border-orange-200/70 bg-orange-50/40 p-4 dark:bg-orange-950/20">
+      <div className="erp-panel p-4">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-orange-900 dark:text-orange-200">
+          <h3 className="text-sm font-semibold">
             Filters
           </h3>
           <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>

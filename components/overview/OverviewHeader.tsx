@@ -1,5 +1,7 @@
 "use client";
 
+import { Truck } from "lucide-react";
+
 import { useLanguage } from "@/lib/i18n";
 
 import OverviewPeriodFilter, {
@@ -33,14 +35,15 @@ export default function OverviewHeader({
 
   return (
     <div className="overflow-hidden erp-panel">
-      <div className="border-b border-border/80 bg-gradient-to-r from-primary/[0.07] via-card to-highlight/[0.08] px-4 py-4 sm:px-5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <div className="erp-hero relative overflow-hidden px-4 py-5 text-white sm:px-6">
+        <Truck aria-hidden className="absolute right-4 -bottom-9 hidden size-40 text-white/[0.07] sm:block" />
+        <p className="text-xs font-semibold tracking-[0.1em] text-white/80 uppercase">
           {titleOverride ?? t("overview.myWork")}
         </p>
-        <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+        <h2 className="mt-0.5 font-heading text-xl font-semibold tracking-tight break-words sm:text-2xl">
           {greeting}, {name}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-white/80">
           {t("overview.subtitle")}
         </p>
       </div>

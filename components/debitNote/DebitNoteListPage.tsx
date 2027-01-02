@@ -3,14 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
-import { fullMoney } from "@/lib/shortMoney";
+import { noteMonths } from "@/lib/billingOverview";
+import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, FilePlus2, IndianRupee, Upload } from "lucide-react";
+import { FileDown, FilePlus2, Upload } from "lucide-react";
 
 import PageHeader from "@/components/ui/PageHeader";
+import MonthBars from "@/components/common/MonthBars";
+import MonthChips from "@/components/common/MonthChips";
 import SearchToolbar from "@/components/common/SearchToolbar";
-import StatCard from "@/components/ui/StatCard";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DebitNoteDialog, { type DebitNoteDialogMode } from "./DebitNoteDialog";
 import DebitNoteBulkUploadDialog from "./DebitNoteBulkUploadDialog";
@@ -53,6 +55,8 @@ export default function DebitNoteListPage() {
   const [debitNotes, setDebitNotes] = useState<DebitNoteRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  /** "2026-12" = only notes dated in that month; "" = all. */
+  const [month, setMonth] = useState("");
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<DebitNoteDialogMode>("create");
@@ -85,10 +89,11 @@ export default function DebitNoteListPage() {
     const query = search.trim().toLowerCase();
 
     return debitNotes.filter((note) => {
+      if (month && !note.noteDate.startsWith(month)) return false;
       if (!query) return true;
       return matchesListSearch(query, [note.debitNoteNumber, note.noteDate, note.billingPartyName, note.amount, note.gstPercentage, note.totalAmount]);
     });
-  }, [debitNotes, search]);
+  }, [debitNotes, search, month]);
 
   const stats = useMemo(() => {
     const totalAmount = debitNotes.reduce((sum, note) => sum + note.amount, 0);
@@ -96,6 +101,10 @@ export default function DebitNoteListPage() {
     const totalAmountWithGst = debitNotes.reduce((sum, note) => sum + note.totalAmount, 0);
     return { totalAmount, totalGst, totalAmountWithGst };
   }, [debitNotes]);
+
+  const months = useMemo(() => noteMonths(debitNotes.map((note) => ({ date: note.noteDate, amount: note.totalAmount })), new Date()), [debitNotes]);
+  const thisMonth = months[months.length - 1];
+  const shownTotal = filteredDebitNotes.reduce((sum, note) => sum + note.totalAmount, 0);
 
   function handleAdd() {
     setActiveDebitNote(null);
@@ -188,36 +197,34 @@ export default function DebitNoteListPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Debit Note"
         buttonText="Create Debit Note"
         onAdd={handleAdd}
         showAddButton={canCreate}
-      />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          icon={FilePlus2}
-          title="Total Debit Notes"
-          value={debitNotes.length}
+        icon={FilePlus2}
+        loading={loading && debitNotes.length === 0}
+        total={{ label: "Total amount", value: shortMoney(stats.totalAmountWithGst), title: fullMoney(stats.totalAmountWithGst) }}
+        stats={[
+          { label: "Debit notes", value: debitNotes.length },
+          { label: "GST", value: shortMoney(stats.totalGst), title: fullMoney(stats.totalGst) },
+          { label: "This month", value: shortMoney(thisMonth.total), title: fullMoney(thisMonth.total) },
+        ]}
+      >
+        <MonthBars
+          noun="debit notes"
+          months={months}
+          month={month}
+          onMonthChange={setMonth}
+          loading={loading && debitNotes.length === 0}
         />
-        <StatCard
-          icon={IndianRupee}
-          title="Total GST"
-          value={`₹ ${stats.totalGst.toFixed(2)}`}
-        />
-        <StatCard
-          icon={IndianRupee}
-          title="Total Amount"
-          value={`₹ ${stats.totalAmountWithGst.toFixed(2)}`}
-        />
-      </div>
+      </PageHeader>
 
       <SearchToolbar
         search={search}
         onSearchChange={setSearch}
-        placeholder="Search debit note no., date, billing party, amount..."
+        placeholder="Search debit note no., party, date, amount"
         onRefresh={loadDebitNotes}
         onExport={handleExport}
         actions={[
@@ -236,7 +243,17 @@ export default function DebitNoteListPage() {
         ]}
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <MonthChips label="Show debit notes of" total={debitNotes.length} months={months} month={month} onMonthChange={setMonth} />
+        {(search.trim() || month) && !loading && (
+          <p className="text-sm whitespace-nowrap text-muted-foreground tabular-nums" title={fullMoney(shownTotal)}>
+            {filteredDebitNotes.length.toLocaleString("en-IN")} found · {shortMoney(shownTotal)}
+          </p>
+        )}
+      </div>
+
       <DebitNoteTable
+        key={`${search.trim()}|${month}`}
         debitNotes={filteredDebitNotes}
         loading={loading}
         pageSize={PAGE_SIZE}

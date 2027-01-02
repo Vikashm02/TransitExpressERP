@@ -32,8 +32,8 @@ export default function MaterialTable({
   sortByLrs = false,
 }: MaterialTableProps) {
   const columns: DataTableColumn<MaterialRecord>[] = [
-    { key: "code", header: "Material Code", sortable: true, width: "12%" },
     { key: "materialName", header: "Material Name", sortable: true, className: "font-medium" },
+    { key: "code", header: "Material Code", sortable: true, width: "12%" },
     { key: "category", header: "Category", sortable: true },
     { key: "hsnCode", header: "HSN Code" },
     { key: "status", header: "Status", type: "status", sortable: true },
@@ -52,6 +52,7 @@ export default function MaterialTable({
       columns={columns}
       data={materials}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.id, name: row.materialName })}
       loading={loading}
       emptyTitle="No materials found"
       emptyDescription="Add your first material to get started."

@@ -5,8 +5,9 @@ import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColum
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, Upload } from "lucide-react";
+import { FileDown, Package, Upload } from "lucide-react";
 
+import { statusStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -171,6 +172,9 @@ export default function MaterialListPage() {
       <PageHeader
         title="Material Master"
         buttonText="Add Material"
+        icon={Package}
+        stats={statusStats("Materials", materials)}
+        loading={loading && materials.length === 0}
         onAdd={handleAdd}
       />
 

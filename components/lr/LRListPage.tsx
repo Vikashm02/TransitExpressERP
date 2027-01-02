@@ -7,12 +7,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   BookmarkPlus,
-  ClipboardList,
   FileDown,
-  FilePenLine,
   FileText,
-  PackageCheck,
-  Truck,
   Upload,
 } from "lucide-react";
 
@@ -24,7 +20,6 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import FormDialog from "@/components/ui/FormDialog";
 import FormSelect from "@/components/ui/FormSelect";
 import { Button } from "@/components/ui/button";
-import StatCard from "@/components/ui/StatCard";
 import LRDialog from "./LRDialog";
 import { materialFinalizationError } from "./materialIdentity";
 import { lrPartyFinalizationError } from "./partyIdentity";
@@ -1079,6 +1074,15 @@ function LRListPageContent() {
       <PageHeader
         title="LR Entry"
         buttonText="Create LR"
+        icon={FileText}
+        stats={[
+          { label: "Total LRs", value: lrs.length },
+          { label: "Open / In Transit", value: stats.open },
+          { label: "Delivered / Billed", value: stats.delivered + stats.billed },
+          { label: "Drafts", value: stats.totalDraft },
+          { label: "Pending POD", value: stats.totalPendingPod },
+        ]}
+        loading={loading && lrs.length === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
         disabled={checkingDrafts}
@@ -1101,34 +1105,6 @@ function LRListPageContent() {
       />
 
       <LrSeriesStatus lrNumbers={seriesLrNumbers} />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <StatCard
-          icon={FileText}
-          title="Total LRs"
-          value={lrs.length}
-        />
-        <StatCard
-          icon={Truck}
-          title="Open / In Transit"
-          value={stats.open}
-        />
-        <StatCard
-          icon={PackageCheck}
-          title="Delivered / Billed"
-          value={stats.delivered + stats.billed}
-        />
-        <StatCard
-          icon={FilePenLine}
-          title="Drafts"
-          value={stats.totalDraft}
-        />
-        <StatCard
-          icon={ClipboardList}
-          title="Pending POD"
-          value={stats.totalPendingPod}
-        />
-      </div>
 
       <SearchToolbar
         search={search}

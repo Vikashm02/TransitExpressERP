@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Users } from "lucide-react";
 
 import StatCard from "@/components/ui/StatCard";
 import FormSelect from "@/components/ui/FormSelect";
@@ -125,13 +126,11 @@ export default function ConsigneeSupplyReportPage() {
           <ArrowLeft className="size-3.5" />
           Reports
         </Link>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
-          Consignee Supply
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Supply Intelligence — who receives material, how much (by loading
-          weight), and how preferences change over time.
-        </p>
+        <PageHeader
+          title="Consignee Supply"
+          subtitle="Who receives material, how much (by loading weight), and how preferences change over time."
+          icon={Users}
+        />
         <p className="text-xs text-muted-foreground">
           Cross-view:{" "}
           <Link

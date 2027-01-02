@@ -13,6 +13,7 @@ import {
   isDraftEntry,
 } from "@/lib/entryStatus";
 import { canStaffEditRecord } from "@/lib/editWindow";
+import { fullMoney } from "@/lib/shortMoney";
 
 export interface LorryExpenseListRow extends LorryExpenseRecord {
   lrNumber: string;
@@ -46,8 +47,8 @@ interface LorryExpenseTableProps {
   isAdmin?: boolean;
 }
 
-function money(value: number): string {
-  return `₹ ${value.toFixed(2)}`;
+function money(value: number) {
+  return <span className="whitespace-nowrap tabular-nums">{fullMoney(value)}</span>;
 }
 
 export default function LorryExpenseTable({
@@ -113,7 +114,7 @@ export default function LorryExpenseTable({
         <span
           className={
             row.balancePayable > 0
-              ? "font-medium text-orange-700 dark:text-orange-400"
+              ? "font-semibold text-amber-800 dark:text-amber-300"
               : undefined
           }
         >

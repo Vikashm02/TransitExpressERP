@@ -3,9 +3,10 @@
 import { useRef, useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, Download, List, Printer, Search, Share2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Download, IndianRupee, List, Printer, Search, Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import PageHeader from "@/components/ui/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import FormField from "@/components/ui/FormField";
@@ -141,17 +142,6 @@ export default function LedgerPage() {
 
   return (
     <div className="space-y-6">
-      <div className="print:hidden">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Ledger</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {showList
-            ? "All Billing Parties, highest balance first. Click a party to open its ledger."
-            : openedFromList
-              ? billingParty?.name
-              : "Generate a statement of account for a Billing Party over a date range."}
-        </p>
-      </div>
-
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <div role="group" aria-label="Choose Billing Party" className="inline-flex rounded-lg border bg-card p-1">
           <Button
@@ -192,6 +182,14 @@ export default function LedgerPage() {
           </>
         )}
       </div>
+
+      {!showList && (
+        <PageHeader
+          title="Ledger"
+          subtitle={openedFromList ? billingParty?.name : "Statement of account for a Billing Party over a date range."}
+          icon={IndianRupee}
+        />
+      )}
 
       {showList && <LedgerPartyList onSelect={handleListSelect} />}
 

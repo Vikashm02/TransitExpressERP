@@ -68,8 +68,14 @@ export default function SearchToolbar({
   onClearSelection,
   className,
 }: SearchToolbarProps) {
+  const tools: SearchToolbarAction[] = [
+    ...(onRefresh ? [{ key: "refresh", label: "Refresh", icon: RotateCw, onClick: onRefresh }] : []),
+    ...(onExport ? [{ key: "export", label: "Export", icon: Download, onClick: onExport }] : []),
+    ...(actions ?? []),
+  ];
+
   return (
-    <div className={cn("mb-6 space-y-3", className)}>
+    <div className={cn("space-y-3", className)}>
       {selectedCount > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/25 bg-primary/[0.06] px-4 py-3">
           <span className="text-sm font-medium text-foreground">
@@ -106,92 +112,75 @@ export default function SearchToolbar({
         </div>
       )}
 
-      <div className="flex flex-col gap-4 erp-panel p-4 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-3">
-          <div className="relative w-full md:max-w-md">
-            <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-
+      <div className="erp-panel space-y-3 p-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search aria-hidden className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="pl-10"
+              className="h-11 pl-10 lg:h-10"
               value={search}
+              aria-label="Search"
               placeholder={placeholder}
               onChange={(e) => onSearchChange(e.target.value)}
             />
           </div>
 
-          {filters && filters.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {filters.map((filter) => {
-                // "All" is a real option so a chosen filter can be cleared, and
-                // `items` lets the trigger show labels instead of raw values.
-                const allLabel = filter.placeholder ?? `All ${filter.label}`;
-                return (
-                <Select
-                  key={filter.key}
-                  value={filter.value === "" ? ALL_FILTER_VALUE : filter.value}
-                  items={[{ value: ALL_FILTER_VALUE, label: allLabel }, ...filter.options]}
-                  onValueChange={(value) =>
-                    filter.onChange(value == null || value === ALL_FILTER_VALUE ? "" : String(value))
-                  }
-                >
-                  <SelectTrigger
-                    size="sm"
-                    className="w-auto min-w-32"
-                    aria-label={filter.label}
-                  >
-                    <SelectValue placeholder={allLabel} />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    <SelectItem value={ALL_FILTER_VALUE}>{allLabel}</SelectItem>
-                    {filter.options.map((option) => (
-                      <SelectItem
-                        key={option.value}
-                        value={option.value}
-                      >
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-3">
-          <Button
-            variant="outline"
-            onClick={onRefresh}
-          >
-            <RotateCw className="mr-2 h-4 w-4" />
-            Refresh
-          </Button>
-
-          <Button
-            variant="outline"
-            onClick={onExport}
-          >
-            <Download className="mr-2 h-4 w-4" />
-            Export
-          </Button>
-
-          {actions?.map((action) => {
-            const ActionIcon = action.icon;
-
-            return (
+          <div className="grid auto-cols-fr grid-flow-col gap-2 lg:flex">
+            {tools.map(({ key, label, icon: ToolIcon, onClick, variant }) => (
               <Button
-                key={action.key}
-                variant={action.variant ?? "outline"}
-                onClick={action.onClick}
+                key={key}
+                variant={variant ?? "outline"}
+                onClick={onClick}
+                className="h-auto min-h-13 flex-col gap-1 px-1 text-[0.7rem] leading-tight whitespace-normal lg:h-10 lg:min-h-10 lg:flex-row lg:gap-2 lg:px-3 lg:text-sm lg:whitespace-nowrap"
               >
-                {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
-                {action.label}
+                {ToolIcon && <ToolIcon />}
+                {label}
               </Button>
-            );
-          })}
+            ))}
+          </div>
         </div>
+
+        {filters && filters.length > 0 && (
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {filters.map((filter) => {
+              // "All" is a real option so a chosen filter can be cleared, and
+              // `items` lets the trigger show labels instead of raw values.
+              const allLabel = filter.placeholder ?? `All ${filter.label}`;
+              return (
+              <Select
+                key={filter.key}
+                value={filter.value === "" ? ALL_FILTER_VALUE : filter.value}
+                items={[{ value: ALL_FILTER_VALUE, label: allLabel }, ...filter.options]}
+                onValueChange={(value) =>
+                  filter.onChange(value == null || value === ALL_FILTER_VALUE ? "" : String(value))
+                }
+              >
+                <SelectTrigger
+                  className={cn(
+                    "w-full sm:w-auto sm:min-w-36",
+                    filter.value !== "" && "border-primary/50 bg-primary/5 font-medium text-primary"
+                  )}
+                  aria-label={filter.label}
+                >
+                  <SelectValue placeholder={allLabel} />
+                </SelectTrigger>
+
+                <SelectContent>
+                  <SelectItem value={ALL_FILTER_VALUE}>{allLabel}</SelectItem>
+                  {filter.options.map((option) => (
+                    <SelectItem
+                      key={option.value}
+                      value={option.value}
+                    >
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

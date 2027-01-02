@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { Download, Share2, Truck } from "lucide-react";
@@ -156,7 +157,7 @@ export default function VehicleDispatchReportPage() {
   }
 
   return <div className="space-y-6">
-    <div className="print:hidden"><h1 className="text-2xl font-semibold tracking-tight text-foreground">Vehicle Dispatch Report</h1><p className="mt-1 text-sm text-muted-foreground">Vehicle loads/trips, unique vehicles, and loading weight by Consignor, Consignee, and LR date.</p></div>
+    <PageHeader title="Vehicle Dispatch Report" subtitle="Vehicle loads/trips, unique vehicles, and loading weight by Consignor, Consignee, and LR date." icon={Truck} />
     <div className="print:hidden space-y-5 rounded-xl border bg-card p-6 shadow-sm"><div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
       <FormDatePicker label="From Date" id="vehicle-dispatch-from" required value={fromDate} onChange={setFromDate} />
       <FormDatePicker label="To Date" id="vehicle-dispatch-to" required value={toDate} onChange={setToDate} />

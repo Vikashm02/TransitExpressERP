@@ -83,12 +83,14 @@ export default function PodTable({
       key: "podDate",
       header: "POD Date",
       sortable: true,
+      className: "whitespace-nowrap",
       render: (row) => formatPodListDate(row.podDate),
     },
     {
       key: "unloadingDate",
       header: "Unloading Date",
       sortable: true,
+      className: "whitespace-nowrap",
       render: (row) => formatPodListDate(row.unloadingDate),
     },
     {

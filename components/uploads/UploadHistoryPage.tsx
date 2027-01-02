@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { FileUp, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 import PageHeader from "@/components/ui/PageHeader";
@@ -94,11 +94,10 @@ export default function UploadHistoryPage() {
   if (!isAdmin) return <p className="text-sm text-muted-foreground">Only admins can see uploads.</p>;
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Uploads"
-        buttonText=""
-        showAddButton={false}
+        icon={FileUp}
         subtitle={isCreator
           ? "Every Excel file that was imported. You can undo a whole file."
           : "Every Excel file that was imported. Only the owner (Creator) can undo one."}

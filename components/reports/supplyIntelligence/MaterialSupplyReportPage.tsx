@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Package } from "lucide-react";
 
 import StatCard from "@/components/ui/StatCard";
 import FormSelect from "@/components/ui/FormSelect";
@@ -124,13 +125,11 @@ export default function MaterialSupplyReportPage() {
           <ArrowLeft className="size-3.5" />
           Reports
         </Link>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
-          Material Supply
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Supply Intelligence — which materials move most (by loading weight),
-          who consumes them, and how that changes month to month.
-        </p>
+        <PageHeader
+          title="Material Supply"
+          subtitle="Which materials move most (by loading weight), who consumes them, and how that changes month to month."
+          icon={Package}
+        />
         <p className="text-xs text-muted-foreground">
           Cross-view:{" "}
           <Link

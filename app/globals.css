@@ -70,6 +70,10 @@
   ========================================================== */
   --brand: oklch(0.345 0.092 251.9);
   --brand-foreground: oklch(0.985 0 0);
+  /* Banner at the top of every module (.erp-hero) */
+  --hero-from: #14406b;
+  --hero-via: #1b578f;
+  --hero-to: #2583c4;
   --highlight: oklch(0.72 0.13 70);
   --highlight-foreground: oklch(0.28 0.05 55);
 
@@ -176,6 +180,11 @@
   }
 }
 
+/* Module banner */
+.erp-hero {
+  background-image: linear-gradient(to bottom right, var(--hero-from), var(--hero-via), var(--hero-to));
+}
+
 /* App shell surfaces */
 .erp-shell {
   background-color: var(--background);
@@ -199,6 +208,9 @@
    ========================================================== */
 .supplier-shell {
   --brand: oklch(0.42 0.11 295);
+  --hero-from: #3f2f6b;
+  --hero-via: #58428f;
+  --hero-to: #7a5fc0;
   --brand-foreground: oklch(0.985 0.01 295);
   --highlight: oklch(0.62 0.08 195);
   --highlight-foreground: oklch(0.24 0.03 200);

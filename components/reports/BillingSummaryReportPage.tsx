@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
+import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { Download, IndianRupee, Share2 } from "lucide-react";
+import { Download, IndianRupee, ReceiptIndianRupee, Share2 } from "lucide-react";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
@@ -85,21 +87,24 @@ export default function BillingSummaryReportPage() {
       header: "Total Billing Amount",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.totalBillingAmount.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.totalBillingAmount),
     },
     {
       key: "amountReceived",
       header: "Amount Received",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.amountReceived.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.amountReceived),
     },
     {
       key: "outstandingAmount",
       header: "Outstanding Amount",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.outstandingAmount.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.outstandingAmount),
     },
   ];
 
@@ -162,12 +167,11 @@ export default function BillingSummaryReportPage() {
 
   return (
     <div className="space-y-6">
-      <div className="print:hidden">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Billing Summary by Billing Party</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Number of Bills, Total Billing Amount, Amount Received, and Outstanding for every Billing Party.
-        </p>
-      </div>
+      <PageHeader
+        title="Billing Summary by Billing Party"
+        subtitle="Number of Bills, Total Billing Amount, Amount Received, and Outstanding for every Billing Party."
+        icon={ReceiptIndianRupee}
+      />
 
       <div className="print:hidden space-y-5 rounded-xl border bg-card p-6 shadow-sm">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -207,9 +211,9 @@ export default function BillingSummaryReportPage() {
         <>
           <div className="print:hidden grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard icon={IndianRupee} title="Total Bills" value={report.totalBills} />
-            <StatCard icon={IndianRupee} title="Total Billing Amount" value={`₹ ${report.totalBillingAmount.toFixed(2)}`} />
-            <StatCard icon={IndianRupee} title="Total Amount Received" value={`₹ ${report.totalAmountReceived.toFixed(2)}`} />
-            <StatCard icon={IndianRupee} title="Total Outstanding" value={`₹ ${report.totalOutstanding.toFixed(2)}`} />
+            <StatCard icon={IndianRupee} title="Total Billing Amount" value={shortMoney(report.totalBillingAmount)} valueTitle={fullMoney(report.totalBillingAmount)} />
+            <StatCard icon={IndianRupee} title="Total Amount Received" value={shortMoney(report.totalAmountReceived)} valueTitle={fullMoney(report.totalAmountReceived)} />
+            <StatCard icon={IndianRupee} title="Total Outstanding" value={shortMoney(report.totalOutstanding)} valueTitle={fullMoney(report.totalOutstanding)} />
           </div>
 
           <div className="print:hidden flex justify-end gap-2">

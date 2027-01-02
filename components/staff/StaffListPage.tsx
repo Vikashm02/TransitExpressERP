@@ -8,15 +8,15 @@ import {
   Crown,
   Ellipsis,
   Info,
-  Lock,
   LoaderCircle,
+  Lock,
+  type LucideIcon,
   RotateCw,
   Search,
   ShieldAlert,
   UserCheck,
   UserCog,
   Users,
-  type LucideIcon,
 } from "lucide-react";
 
 import DataTable, {
@@ -668,8 +668,7 @@ export default function StaffListPage() {
     <div className="space-y-6">
       <PageHeader
         title="Staff"
-        buttonText=""
-        showAddButton={false}
+        icon={UserCog}
         subtitle={
           isCreator
             ? "Approve sign-ups, set tiers and permissions, assign managers, and control sign-in access."

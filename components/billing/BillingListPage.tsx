@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { BILL_SORTS, billingMonths, sortBills, type BillSort } from "@/lib/billingOverview";
 import { fullMoney, shortMoney } from "@/lib/shortMoney";
-import { cn } from "@/lib/utils";
 import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
@@ -12,6 +11,7 @@ import { Download, FileDown, RotateCw, Search, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import MonthChips from "@/components/common/MonthChips";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import BillDialog from "./BillDialog";
 import EditBillDialog from "./EditBillDialog";
@@ -119,16 +119,6 @@ export default function BillingListPage() {
   }, [bills]);
 
   const months = useMemo(() => billingMonths(bills, new Date()), [bills]);
-  const thisMonth = months[months.length - 1];
-  const lastMonth = months[months.length - 2];
-  const otherMonth = months.find((item) => item.key === month && item !== thisMonth && item !== lastMonth);
-  const chips = [
-    { key: "", label: "All", count: bills.length },
-    { key: thisMonth.key, label: "This month", count: thisMonth.count },
-    { key: lastMonth.key, label: "Last month", count: lastMonth.count },
-    ...(otherMonth ? [{ key: otherMonth.key, label: otherMonth.fullLabel, count: otherMonth.count }] : []),
-  ];
-
   // Anything that changes which bills are listed goes back to the first page.
   function handleSearchChange(value: string) {
     setSearch(value);
@@ -316,25 +306,7 @@ export default function BillingListPage() {
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div role="group" aria-label="Show bills of" className="flex flex-wrap gap-2">
-          {chips.map(({ key, label, count }) => (
-            <button
-              key={key || "all"}
-              type="button"
-              aria-pressed={month === key}
-              onClick={() => handleMonthChange(key)}
-              className={cn(
-                "inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                month === key
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "bg-card text-foreground hover:border-primary/40 hover:bg-primary/5"
-              )}
-            >
-              {label}
-              <span className="text-xs tabular-nums opacity-75">{count.toLocaleString("en-IN")}</span>
-            </button>
-          ))}
-        </div>
+        <MonthChips label="Show bills of" total={bills.length} months={months} month={month} onMonthChange={handleMonthChange} />
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm whitespace-nowrap text-muted-foreground tabular-nums" title={fullMoney(shownTotal)}>
             {(search.trim() || month) && !loading ? `${filteredBills.length.toLocaleString("en-IN")} found · ${shortMoney(shownTotal)}` : ""}

@@ -5,6 +5,7 @@ import { format, parseISO } from "date-fns";
 import { ChevronRight, IndianRupee } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import PageHeader from "@/components/ui/PageHeader";
 import { partyColor, partyInitials } from "@/lib/partyAvatar";
 import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { cn } from "@/lib/utils";
@@ -219,38 +220,27 @@ export default function LedgerPartyList({ onSelect }: { onSelect: (row: Row) => 
 
   return (
     <div className="space-y-4 print:hidden">
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#14406b] via-[#1b578f] to-[#2583c4] p-5 text-white shadow-md">
-        <IndianRupee aria-hidden className="absolute -right-4 -bottom-6 size-36 text-white/10" />
-        <div className="relative">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold tracking-[0.1em] text-sky-100 uppercase">Total to receive</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl"><Money value={summary.toReceive} /></p>
-            </div>
-            <LedgerListDownload
-              view={{
-                rows: visible,
-                filterLabel: filters.find(({ key }) => key === filter)?.label ?? "All",
-                summary,
-                partyCount: rows.length,
-              }}
-            />
-          </div>
-          <p className="mt-0.5 text-sm text-sky-100">
-            from {summary.counts.due} of {rows.length} parties
-          </p>
-          <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-t border-white/20 pt-3 text-sm">
-            <div>
-              <dt className="text-xs text-sky-100">Total billed</dt>
-              <dd className="font-semibold tabular-nums"><Money value={summary.billed} /></dd>
-            </div>
-            <div>
-              <dt className="text-xs text-sky-100">Total received</dt>
-              <dd className="font-semibold tabular-nums"><Money value={summary.received} /></dd>
-            </div>
-          </dl>
-        </div>
-      </section>
+      <PageHeader
+        title="Ledger"
+        subtitle="Highest balance first. Click a party to open its ledger."
+        icon={IndianRupee}
+        total={{ label: "Total to receive", value: shortMoney(summary.toReceive), title: fullMoney(summary.toReceive) }}
+        stats={[
+          { label: "Parties with balance", value: `${summary.counts.due} of ${rows.length}` },
+          { label: "Total billed", value: shortMoney(summary.billed), title: fullMoney(summary.billed) },
+          { label: "Total received", value: shortMoney(summary.received), title: fullMoney(summary.received) },
+        ]}
+        extraActions={
+          <LedgerListDownload
+            view={{
+              rows: visible,
+              filterLabel: filters.find(({ key }) => key === filter)?.label ?? "All",
+              summary,
+              partyCount: rows.length,
+            }}
+          />
+        }
+      />
 
       <div role="group" aria-label="Show parties" className="flex flex-wrap gap-2">
         {filters.map(({ key, label, count }) => (

@@ -44,8 +44,8 @@ export default function BillingPartyTable({
   sortByLrs = false,
 }: BillingPartyTableProps) {
   const columns: DataTableColumn<BillingPartyRecord>[] = [
-    { key: "code", header: "Code", sortable: true, width: "10%" },
     { key: "name", header: "Billing Party", sortable: true, className: "font-medium" },
+    { key: "code", header: "Code", sortable: true, width: "10%" },
     { key: "gst", header: "GST" },
     { key: "mobile", header: "Mobile" },
     { key: "city", header: "City", sortable: true },
@@ -85,6 +85,7 @@ export default function BillingPartyTable({
       columns={columns}
       data={billingParties}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.id, name: row.name })}
       loading={loading}
       emptyTitle="No billing parties found"
       emptyDescription="Add your first billing party to get started."

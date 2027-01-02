@@ -6,6 +6,7 @@ import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import RelativeCreatedTime from "@/components/common/RelativeCreatedTime";
 import type { DebitNoteRecord } from "@/components/services/debitNote.service";
 import { canStaffEditRecord } from "@/lib/editWindow";
+import { fullMoney } from "@/lib/shortMoney";
 import { formatGstOption } from "@/lib/gstOptions";
 
 interface DebitNoteTableProps {
@@ -37,15 +38,17 @@ export default function DebitNoteTable({
   isAdmin = true,
 }: DebitNoteTableProps) {
   const columns: DataTableColumn<DebitNoteRecord>[] = [
-    { key: "debitNoteNumber", header: "Debit Note No.", sortable: true, className: "font-medium" },
+    { key: "debitNoteNumber", header: "Debit Note No.", sortable: true, className: "font-semibold whitespace-nowrap" },
+    { key: "billingPartyName", header: "Billing Party", sortable: true, mobile: "full" },
     { key: "noteDate", header: "Date", sortable: true },
-    { key: "billingPartyName", header: "Billing Party" },
     {
       key: "amount",
       header: "Amount",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.amount.toFixed(2)}`,
+      mobile: "summary",
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.amount),
     },
     {
       key: "gstPercentage",
@@ -58,7 +61,9 @@ export default function DebitNoteTable({
       header: "Total",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.totalAmount.toFixed(2)}`,
+      mobile: "summary",
+      className: "font-semibold whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.totalAmount),
     },
     {
       key: "created_at",
@@ -74,6 +79,7 @@ export default function DebitNoteTable({
       columns={columns}
       data={debitNotes}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.billingPartyId, name: row.billingPartyName })}
       loading={loading}
       emptyTitle="No debit notes found"
       emptyDescription="Create a Debit Note to record an amount debited against a Billing Party."

@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { exportCsv, formatCreatedOn, type ExportColumn } from "@/lib/exportColumns";
 import { matchesListSearch } from "@/lib/listSearch";
-import { BadgeCheck, ListChecks, Pencil } from "lucide-react";
+import { BadgeCheck, ListChecks, Pencil, ScrollText } from "lucide-react";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
+import { statusStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
@@ -239,7 +240,7 @@ export default function PurchaseOrderListPage() {
   const columns: DataTableColumn<PurchaseOrderRecord>[] = [
     { key: "poNumber", header: "PO Number", sortable: true, render: (r) => (
       <div className="flex flex-col items-start gap-1">
-        <span className="font-medium">{r.poNumber}</span>
+        <span className="font-medium whitespace-nowrap">{r.poNumber}</span>
         {r.isTemporary ? <TemporaryBadge since={r.temporarySince} /> : null}
       </div>
     ) },
@@ -269,8 +270,9 @@ export default function PurchaseOrderListPage() {
   return <div className="space-y-6">
     <PageHeader title="PO Master" buttonText="Add PO" showAddButton={canCreate}
       onAdd={() => void showForm(null)}
-      subtitle="Loading weight from final, non-cancelled LRs. Active / Inactive is always set manually." />
-    <p className="text-sm text-muted-foreground">Sorted by usage, highest first. Yellow: 80–90% used. Red: above 90%. Exceeding the allotted weight does not close the PO.</p>
+      icon={ScrollText} loading={loading && rows.length === 0}
+      stats={[...statusStats("POs", rows), { label: "Temporary", value: temporaryCount }]} />
+    <p className="text-sm text-muted-foreground">Sorted by usage, highest first. Yellow: 80–90% used. Red: above 90%. Used weight comes from final, non-cancelled LRs. Exceeding the allotted weight does not close the PO; Active / Inactive is always set manually.</p>
     <SearchToolbar search={search} onSearchChange={setSearch} placeholder="Search PO number, party, consignor, consignee, material..."
       onRefresh={refresh}
       onExport={() => exportCsv("purchase-orders", PO_EXPORT_COLUMNS, filtered)}

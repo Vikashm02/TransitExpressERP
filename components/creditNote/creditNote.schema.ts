@@ -21,6 +21,8 @@ export const creditNoteSchema = z
     deduction: z.number().min(0, "Cannot be negative."),
     gstPercentage: z.number().min(0, "Cannot be negative.").max(100, "Cannot exceed 100."),
     remarks: z.string().trim(),
+    /** Bills this payment is for; empty for an advance or on-account payment. */
+    billNumbers: z.array(z.string().trim().min(1)).max(200, "One credit note can have at most 200 bills."),
   })
   .refine((values) => values.deduction <= values.amount, {
     message: "Discount/Deduction cannot exceed the Amount.",
