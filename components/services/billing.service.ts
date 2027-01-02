@@ -180,9 +180,9 @@ export async function getBill(id: number): Promise<BillDetail> {
 }
 
 /* ==========================================================
-   UPDATE BILL (Bill Date / PO Number only — a generated Bill is a
-   frozen financial document; `bill_lrs`, `bill_number`, and every
-   total/amount derived from them are never touched here)
+   UPDATE BILL (Bill Date / PO Number only — `bill_lrs`,
+   `bill_number`, and every total/amount derived from them are never
+   touched here; new LRs go through addLrsToBill)
 ========================================================== */
 
 export interface BillUpdateInput {
@@ -218,6 +218,42 @@ export async function saveBillCharges(billId: number, charges: BillCharge[]): Pr
     p_charges: charges.map((charge) => ({ lr_id: charge.lrId || null, description: charge.description, amount: charge.amount })),
   });
   if (error) throw error;
+}
+
+/* ==========================================================
+   ADD LRs TO A BILL (migration 143)
+   Saves the new lines, totals, date, PO number and charges in one
+   step, or nothing at all. LRs already on the bill never change.
+========================================================== */
+
+export interface AddedBillLine extends BillLineInput {
+  /** Billed on a guaranteed weight, so the bill is no longer only loading or unloading. */
+  guaranteed: boolean;
+}
+
+/** `charges`: the bill's full list of extra charges; null keeps them as they are. */
+export async function addLrsToBill(
+  billId: number,
+  values: BillUpdateInput,
+  lines: AddedBillLine[],
+  charges: BillCharge[] | null,
+): Promise<void> {
+  const { error } = await supabase.rpc("add_lrs_to_bill", {
+    p_bill_id: billId,
+    p_bill_date: values.billDate,
+    p_po_number: values.poNumber,
+    p_lines: lines.map(({ lrId, ...line }) => ({ lr_id: lrId, ...line })),
+    p_charges: charges && charges.map((charge) => ({ lr_id: charge.lrId || null, description: charge.description, amount: charge.amount })),
+  });
+  if (error) throw error;
+}
+
+/** LRs on any bill, whatever their own status says. */
+export async function getBilledLrIds(): Promise<Set<string>> {
+  const rows = await fetchAllPages((from, to) =>
+    supabase.from(BILL_LRS_TABLE).select("lr_id").order("id").range(from, to)
+  );
+  return new Set(rows.map((row) => String(row.lr_id)));
 }
 
 /* ==========================================================

@@ -17,6 +17,41 @@ const WEIGHT_CHOICES: { value: WeightBasis; hint: string }[] = [
   { value: "unloading", hint: "Weight received at the plant, from the POD. LRs without a POD cannot be billed." },
 ];
 
+interface WeightBasisChoiceProps {
+  name: string;
+  value: WeightBasis | null;
+  onChange: (value: WeightBasis) => void;
+}
+
+/** Loading or unloading weight: also used when LRs are added to a bill. */
+export function WeightBasisChoice({ name, value, onChange }: WeightBasisChoiceProps) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {WEIGHT_CHOICES.map((choice) => (
+        <label
+          key={choice.value}
+          className={cn(
+            "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4",
+            value === choice.value && "border-primary ring-1 ring-primary"
+          )}
+        >
+          <input
+            type="radio"
+            name={name}
+            className="mt-1 h-4 w-4 shrink-0 accent-primary"
+            checked={value === choice.value}
+            onChange={() => onChange(choice.value)}
+          />
+          <span>
+            <span className="block font-medium">{WEIGHT_BASIS_LABEL[choice.value]}</span>
+            <span className="block text-sm text-muted-foreground">{choice.hint}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 interface BillOptionsStepProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,29 +88,7 @@ export default function BillOptionsStep({ open, onOpenChange, weightBasis, onWei
     >
       <fieldset>
         <legend className="mb-3 text-base font-medium">Which weight should this bill use?</legend>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {WEIGHT_CHOICES.map(({ value, hint }) => (
-            <label
-              key={value}
-              className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4",
-                weightBasis === value && "border-primary ring-1 ring-primary"
-              )}
-            >
-              <input
-                type="radio"
-                name="bill-weight-basis"
-                className="mt-1 h-4 w-4 shrink-0 accent-primary"
-                checked={weightBasis === value}
-                onChange={() => onWeightBasisChange(value)}
-              />
-              <span>
-                <span className="block font-medium">{WEIGHT_BASIS_LABEL[value]}</span>
-                <span className="block text-sm text-muted-foreground">{hint}</span>
-              </span>
-            </label>
-          ))}
-        </div>
+        <WeightBasisChoice name="bill-weight-basis" value={weightBasis} onChange={onWeightBasisChange} />
         <p className="mt-3 text-sm text-muted-foreground">
           Per-ton LRs are charged on this weight. Fixed-rate LRs keep their amount; only the weight shown changes.
         </p>
