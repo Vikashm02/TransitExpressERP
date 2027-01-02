@@ -15,6 +15,7 @@ import {
 } from "./creditNoteBulkUpload";
 import { importUpload } from "@/components/services/uploadBatch.service";
 import { computeGstAmount } from "@/lib/gstOptions";
+import { getBills } from "@/components/services/billing.service";
 import { getBillingParties } from "@/components/services/billingParty.service";
 
 interface CreditNoteBulkUploadDialogProps {
@@ -56,8 +57,8 @@ export default function CreditNoteBulkUploadDialog({
 
     try {
       setParsing(true);
-      const billingParties = await getBillingParties();
-      const result = await parseAndValidateCreditNoteUpload(file, billingParties);
+      const [billingParties, bills] = await Promise.all([getBillingParties(), getBills()]);
+      const result = await parseAndValidateCreditNoteUpload(file, billingParties, bills);
       setRows(result.rows);
       setErrors(result.errors);
       setHasParsed(true);
@@ -85,6 +86,7 @@ export default function CreditNoteBulkUploadDialog({
         gst_percentage: values.gstPercentage,
         gst_amount: computeGstAmount(values.amount, values.gstPercentage),
         remarks: values.remarks,
+        bill_numbers: values.billNumbers,
       })));
 
       toast.success(`${count} ${count === 1 ? "credit note" : "credit notes"} imported successfully.`);

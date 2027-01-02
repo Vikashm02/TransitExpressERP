@@ -53,6 +53,7 @@ export default function DriverTable({
       columns={columns}
       data={drivers}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.id, name: row.driverName })}
       loading={loading}
       emptyTitle="No drivers found"
       emptyDescription="Add your first driver to get started."

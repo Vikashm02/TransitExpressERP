@@ -7,9 +7,10 @@ import { createdOnColumn, exportCsv, type ExportColumn } from "@/lib/exportColum
 import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, History, Upload } from "lucide-react";
+import { Building2, FileDown, History, Upload } from "lucide-react";
 import MasterPartyHistoryDialog from "@/components/common/MasterPartyHistoryDialog";
 
+import { statusStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -235,6 +236,9 @@ export default function BillingPartyListPage() {
       <PageHeader
         title="Billing Party Master"
         buttonText="Add Billing Party"
+        icon={Building2}
+        stats={statusStats("Billing parties", billingParties)}
+        loading={loading && billingParties.length === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
       />

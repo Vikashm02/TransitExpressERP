@@ -36,7 +36,7 @@ export default function BidTable({ bids, loading = false, pageSize, onView, onEd
       key: "bidReference",
       header: "Bid Ref",
       sortable: true,
-      className: "font-medium",
+      className: "font-medium whitespace-nowrap",
       render: (row) => row.bidReference || "No Reference",
     },
     {

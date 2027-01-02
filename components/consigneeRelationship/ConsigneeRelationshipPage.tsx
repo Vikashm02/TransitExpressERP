@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { ArrowLeft, MessageSquareText } from "lucide-react";
+import { ArrowLeft, MessageSquareText, Search } from "lucide-react";
 
 import PageHeader from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -195,7 +195,9 @@ export default function ConsigneeRelationshipPage() {
         <>
           <PageHeader
             title="Consignee Intelligence"
+            icon={MessageSquareText}
             buttonText="Select Consignee"
+            buttonIcon={Search}
             onAdd={() => setLookupOpen(true)}
             showAddButton
             subtitle="Record relationship conversations with consignees. Choose a consignee to open their timeline."

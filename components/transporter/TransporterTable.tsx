@@ -25,8 +25,8 @@ export default function TransporterTable({
   canDelete = false,
 }: TransporterTableProps) {
   const columns: DataTableColumn<TransporterRecord>[] = [
-    { key: "code", header: "Code", sortable: true, width: "10%" },
     { key: "transporterName", header: "Transporter", sortable: true, className: "font-medium" },
+    { key: "code", header: "Code", sortable: true, width: "10%" },
     { key: "transporterType", header: "Type", sortable: true },
     { key: "contactPerson", header: "Contact Person" },
     { key: "mobile", header: "Mobile" },
@@ -47,6 +47,7 @@ export default function TransporterTable({
       columns={columns}
       data={transporters}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.id, name: row.transporterName })}
       loading={loading}
       emptyTitle="No transporters found"
       emptyDescription="Add your first transporter to get started."

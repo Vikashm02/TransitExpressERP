@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { parseISO } from "date-fns";
 import { toast } from "sonner";
 import { sharePdfNatively } from "@/components/services/nativePdfShare.service";
 import type { Border } from "exceljs";
@@ -240,22 +239,18 @@ export default function LedgerExportDialog({
 
     sheet.columns = [
       { key: "date", width: 14 },
-      { key: "particulars", width: 24 },
+      { key: "particulars", width: 30 },
       { key: "reference", width: 20 },
       { key: "debit", width: 16 },
       { key: "credit", width: 16 },
       { key: "balance", width: 16 },
+      { key: "againstBill", width: 28 },
     ];
 
     const amountFormat = '"₹"#,##0.00;[Red]-"₹"#,##0.00';
     const dateFormat = "dd mmm yyyy";
-    const toDateValue = (value: string) => {
-      try {
-        return parseISO(value);
-      } catch {
-        return value;
-      }
-    };
+    // Excel files store UTC: midnight in India would show as the day before.
+    const toDateValue = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : value);
 
     let rowIndex = 1;
 
@@ -293,7 +288,7 @@ export default function LedgerExportDialog({
     const thinBorder: Partial<Border> = { style: "thin", color: { argb: "FF999999" } };
     const headerRowIndex = rowIndex;
     const headerRow = sheet.getRow(headerRowIndex);
-    ["Date", "Particulars", "Reference", "Debit", "Credit", "Balance"].forEach((label, colIndex) => {
+    ["Date", "Particulars", "Reference", "Debit", "Credit", "Balance", "Against Bill No."].forEach((label, colIndex) => {
       const cell = headerRow.getCell(colIndex + 1);
       cell.value = label;
       cell.font = { bold: true };
@@ -319,11 +314,13 @@ export default function LedgerExportDialog({
       dataRow.getCell(5).numFmt = amountFormat;
       dataRow.getCell(6).value = row.runningBalance;
       dataRow.getCell(6).numFmt = amountFormat;
+      dataRow.getCell(7).value = (row.billNumbers ?? []).join(", ");
 
-      for (let col = 1; col <= 6; col += 1) {
+      for (let col = 1; col <= 7; col += 1) {
         const cell = dataRow.getCell(col);
         cell.border = { top: thinBorder, bottom: thinBorder, left: thinBorder, right: thinBorder };
-        if (col >= 4) cell.alignment = { horizontal: "right" };
+        if (col === 7) cell.alignment = { wrapText: true, vertical: "top" };
+        else if (col >= 4) cell.alignment = { horizontal: "right" };
       }
 
       rowIndex += 1;

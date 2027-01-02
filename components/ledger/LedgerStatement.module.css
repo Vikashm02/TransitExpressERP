@@ -262,6 +262,15 @@
   color: #0f172a;
 }
 
+.againstBill {
+  display: block;
+  margin-top: 1px;
+  font-size: 8.5px;
+  font-weight: 500;
+  color: #1f6fb2;
+  overflow-wrap: anywhere;
+}
+
 .reference {
   color: #475569;
 }
@@ -505,6 +514,10 @@
     .fitScreen .entryRow .particulars {
       grid-area: 1 / 1;
       overflow-wrap: anywhere;
+    }
+
+    .fitScreen .againstBill {
+      font-size: 12px;
     }
 
     .fitScreen .entryRow .debit,

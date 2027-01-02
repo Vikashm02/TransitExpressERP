@@ -14,6 +14,7 @@ import { BillingPartySearchBox } from "@/components/lookup/searchBoxes";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
 import type { CreditNoteRecord } from "@/components/services/creditNote.service";
 import { GST_PERCENTAGE_OPTIONS, computeGstAmount, formatGstOption } from "@/lib/gstOptions";
+import CreditNoteBillPicker from "./CreditNoteBillPicker";
 import { validateCreditNote, type CreditNote } from "./creditNote.schema";
 
 export type CreditNoteDialogMode = "create" | "edit" | "view";
@@ -36,6 +37,7 @@ interface FormState {
   deduction: number;
   gstPercentage: number;
   remarks: string;
+  billNumbers: string[];
 }
 
 const emptyState: FormState = {
@@ -46,6 +48,7 @@ const emptyState: FormState = {
   deduction: 0,
   gstPercentage: 0,
   remarks: "",
+  billNumbers: [],
 };
 
 function money(value: number): string {
@@ -89,6 +92,7 @@ export default function CreditNoteDialog({
             deduction: creditNote.deduction,
             gstPercentage: creditNote.gstPercentage,
             remarks: creditNote.remarks,
+            billNumbers: creditNote.billNumbers,
           }
         : emptyState
     );
@@ -99,8 +103,13 @@ export default function CreditNoteDialog({
   }
 
   function handleBillingPartySelect(record: BillingPartyRecord) {
-    update("billingPartyId", record.id);
-    update("billingPartyName", record.name);
+    setValues((current) => ({
+      ...current,
+      billingPartyId: record.id,
+      billingPartyName: record.name,
+      // Bills belong to one party, so another party starts with none.
+      billNumbers: record.id === current.billingPartyId ? current.billNumbers : [],
+    }));
   }
 
   // "Total Amount Received" IS the actual cash received — Discount/Deduction
@@ -118,6 +127,7 @@ export default function CreditNoteDialog({
       deduction: values.deduction,
       gstPercentage: values.gstPercentage,
       remarks: values.remarks,
+      billNumbers: values.billNumbers,
     };
 
     const fieldErrors = validateCreditNote(payload);
@@ -140,7 +150,7 @@ export default function CreditNoteDialog({
         open={open}
         onOpenChange={onOpenChange}
         title={title}
-        description="Amount, Discount/Deduction and Net Credit Received are always preserved separately — never collapsed into one value."
+        description="Record a payment received, and choose the bills it is for."
         loading={loading}
         loadingText="Saving Credit Note..."
         footer={
@@ -232,6 +242,24 @@ export default function CreditNoteDialog({
               blankWhenZero={mode === "create"}
               value={values.deduction}
               onChange={(value) => update("deduction", value)}
+            />
+          </FormField>
+
+          <FormField
+            label="Against Bill Number"
+            htmlFor="cn-bills"
+            className="sm:col-span-2"
+            hint={readOnly ? undefined : "Choose one or more bills this payment is for. Leave empty for an advance or on-account payment."}
+          >
+            <CreditNoteBillPicker
+              id="cn-bills"
+              billingPartyId={values.billingPartyId}
+              value={values.billNumbers}
+              onChange={(billNumbers) => update("billNumbers", billNumbers)}
+              readOnly={readOnly}
+              noteId={creditNote?.id}
+              amount={values.amount}
+              onUseTotal={(total) => update("amount", total)}
             />
           </FormField>
 

@@ -42,6 +42,11 @@ export function billingMonths(bills: OverviewBill[], today: Date, count = 6): Bi
   });
 }
 
+/** The same months for credit and debit notes, by note date. */
+export function noteMonths(notes: { date: string; amount: number }[], today: Date): BillingMonth[] {
+  return billingMonths(notes.map((note) => ({ billNumber: "", billDate: note.date, grandTotal: note.amount, lrCount: 0 })), today);
+}
+
 /** Very short amount for the small chart: "1.25 Cr", "95 L", "0.5 L", "–" for nothing. */
 export function chartMoney(value: number): string {
   if (!value) return "–";

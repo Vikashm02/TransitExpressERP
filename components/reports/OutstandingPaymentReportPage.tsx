@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
+import { fullMoney, shortMoney } from "@/lib/shortMoney";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { Download, IndianRupee, Share2 } from "lucide-react";
+import { Download, Hourglass, IndianRupee, Share2 } from "lucide-react";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
@@ -98,32 +100,37 @@ export default function OutstandingPaymentReportPage() {
       header: "Total Outstanding",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.totalOutstanding.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.totalOutstanding),
     },
     {
       key: "bucket0To30",
       header: "0-30 Days",
       align: "right",
-      render: (row) => `₹ ${row.bucket0To30.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.bucket0To30),
     },
     {
       key: "bucket31To60",
       header: "31-60 Days",
       align: "right",
-      render: (row) => `₹ ${row.bucket31To60.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.bucket31To60),
     },
     {
       key: "bucket60Plus",
       header: "60+ Days",
       align: "right",
-      render: (row) => `₹ ${row.bucket60Plus.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.bucket60Plus),
     },
     {
       key: "overdueAmount",
       header: "Overdue Amount",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.overdueAmount.toFixed(2)}`,
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.overdueAmount),
     },
     {
       key: "paymentStatus",
@@ -209,12 +216,11 @@ export default function OutstandingPaymentReportPage() {
 
   return (
     <div className="space-y-6">
-      <div className="print:hidden">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Outstanding Payment by Billing Party</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Aging (0-30 / 31-60 / 60+ days) outstanding balance, FIFO-allocated across each party&apos;s Bills.
-        </p>
-      </div>
+      <PageHeader
+        title="Outstanding Payment by Billing Party"
+        subtitle="Aging (0-30 / 31-60 / 60+ days) outstanding balance, FIFO-allocated across each party’s Bills."
+        icon={Hourglass}
+      />
 
       <div className="print:hidden space-y-5 rounded-xl border bg-card p-6 shadow-sm">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -258,14 +264,14 @@ export default function OutstandingPaymentReportPage() {
       {report && (
         <>
           <div className="print:hidden grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={IndianRupee} title="Total Outstanding" value={`₹ ${report.totalOutstanding.toFixed(2)}`} />
-            <StatCard icon={IndianRupee} title="0-30 Days" value={`₹ ${report.totalBucket0To30.toFixed(2)}`} />
-            <StatCard icon={IndianRupee} title="31-60 Days" value={`₹ ${report.totalBucket31To60.toFixed(2)}`} />
-            <StatCard icon={IndianRupee} title="60+ Days" value={`₹ ${report.totalBucket60Plus.toFixed(2)}`} />
+            <StatCard icon={IndianRupee} title="Total Outstanding" value={shortMoney(report.totalOutstanding)} valueTitle={fullMoney(report.totalOutstanding)} />
+            <StatCard icon={IndianRupee} title="0-30 Days" value={shortMoney(report.totalBucket0To30)} valueTitle={fullMoney(report.totalBucket0To30)} />
+            <StatCard icon={IndianRupee} title="31-60 Days" value={shortMoney(report.totalBucket31To60)} valueTitle={fullMoney(report.totalBucket31To60)} />
+            <StatCard icon={IndianRupee} title="60+ Days" value={shortMoney(report.totalBucket60Plus)} valueTitle={fullMoney(report.totalBucket60Plus)} />
           </div>
 
           <div className="print:hidden grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <StatCard icon={IndianRupee} title="Overdue Amount" value={`₹ ${report.totalOverdue.toFixed(2)}`} />
+            <StatCard icon={IndianRupee} title="Overdue Amount" value={shortMoney(report.totalOverdue)} valueTitle={fullMoney(report.totalOverdue)} />
           </div>
 
           <div className="print:hidden flex justify-end gap-2">

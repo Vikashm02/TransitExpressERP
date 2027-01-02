@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import Link from "next/link";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 import { useTheme } from "next-themes";
 import { format, parseISO } from "date-fns";
-import { Monitor, Smartphone, Tablet } from "lucide-react";
+import { Monitor, Smartphone, Tablet, UserRound } from "lucide-react";
 
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { supabase } from "@/lib/supabase";
@@ -169,18 +170,12 @@ export default function ProfilePageClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">
-            Profile
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Your account details, security, and personal preferences for this
-            device.
-          </p>
-        </div>
-        <LearningPageChrome content={profilePageHelp} />
-      </div>
+      <LearningPageChrome content={profilePageHelp} className="-mb-2" />
+      <PageHeader
+        title="Profile"
+        subtitle="Your account details, security, and personal preferences for this device."
+        icon={UserRound}
+      />
 
       {/* Personal information — display only */}
       <Card>

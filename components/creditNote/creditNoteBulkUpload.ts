@@ -1,5 +1,6 @@
 import { validateCreditNote, type CreditNote } from "./creditNote.schema";
 import type { BillingPartyRecord } from "@/components/services/billingParty.service";
+import { splitBillNumbers } from "@/lib/creditNoteBills";
 import { GST_PERCENTAGE_OPTIONS, formatGstOption } from "@/lib/gstOptions";
 
 /**
@@ -20,7 +21,11 @@ export const CREDIT_NOTE_TEMPLATE_HEADERS = [
   "Discount/Deduction",
   "GST %",
   "Remarks",
+  "Against Bill Number",
 ] as const;
+
+/** Files made from the older template do not have this column. */
+const OPTIONAL_HEADERS: readonly string[] = ["Against Bill Number"];
 
 type TemplateHeader = (typeof CREDIT_NOTE_TEMPLATE_HEADERS)[number];
 
@@ -30,7 +35,8 @@ const SAMPLE_ROW: Record<TemplateHeader, string> = {
   "Total Amount Received": "45000",
   "Discount/Deduction": "1500",
   "GST %": "0",
-  Remarks: "Against Bill dated 01-Aug-2026",
+  Remarks: "NEFT received",
+  "Against Bill Number": "0101, 0102",
 };
 
 export interface CreditNoteUploadRow {
@@ -74,6 +80,9 @@ function cellToString(value: unknown): string {
 
 function writeHeaderRow(sheet: import("exceljs").Worksheet) {
   sheet.columns = CREDIT_NOTE_TEMPLATE_HEADERS.map(() => ({ width: 22 }));
+
+  // Text, so Excel keeps "0101" and "0101,0102" exactly as typed.
+  sheet.getColumn(CREDIT_NOTE_TEMPLATE_HEADERS.indexOf("Against Bill Number") + 1).numFmt = "@";
 
   const headerRow = sheet.getRow(1);
   CREDIT_NOTE_TEMPLATE_HEADERS.forEach((header, index) => {
@@ -129,6 +138,8 @@ export async function downloadCreditNoteUploadTemplate(): Promise<void> {
  *    dropdown already offers (0/5/12/18/28) — no free-typed GST value is
  *    ever possible through the existing form, so none is accepted here
  *    either.
+ *  - "Against Bill Number" (optional, comma separated) must be bills of the
+ *    same Billing Party.
  * No new business rule, duplicate-check, or second validation path is
  * invented here — Credit Note has no existing uniqueness rule beyond
  * the auto-generated number itself, which this upload never lets the
@@ -139,7 +150,8 @@ export async function downloadCreditNoteUploadTemplate(): Promise<void> {
  */
 export async function parseAndValidateCreditNoteUpload(
   file: File,
-  existingBillingParties: BillingPartyRecord[]
+  existingBillingParties: BillingPartyRecord[],
+  existingBills: { billNumber: string; billingPartyId: number }[]
 ): Promise<CreditNoteUploadParseResult> {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
@@ -166,7 +178,7 @@ export async function parseAndValidateCreditNoteUpload(
     if (header) columnByHeader.set(header, colNumber);
   });
 
-  const missingHeaders = CREDIT_NOTE_TEMPLATE_HEADERS.filter((header) => !columnByHeader.has(header));
+  const missingHeaders = CREDIT_NOTE_TEMPLATE_HEADERS.filter((header) => !columnByHeader.has(header) && !OPTIONAL_HEADERS.includes(header));
 
   if (missingHeaders.length > 0) {
     return {
@@ -206,6 +218,7 @@ export async function parseAndValidateCreditNoteUpload(
     const deductionRaw = cellValue(row, "Discount/Deduction");
     const gstRaw = cellValue(row, "GST %");
     const remarks = cellValue(row, "Remarks");
+    const billNumbers = splitBillNumbers(cellValue(row, "Against Bill Number"));
 
     const messages: string[] = [];
 
@@ -217,6 +230,15 @@ export async function parseAndValidateCreditNoteUpload(
       messages.push("Billing Party Code is required.");
     } else if (!matchingBillingParty) {
       messages.push(`Billing Party Code "${billingPartyCode}" was not found in Billing Party Master.`);
+    }
+
+    if (matchingBillingParty) {
+      const unknown = billNumbers.filter(
+        (number) => !existingBills.some((bill) => bill.billNumber === number && bill.billingPartyId === matchingBillingParty.id)
+      );
+      if (unknown.length > 0) {
+        messages.push(`Against Bill Number: ${unknown.join(", ")} is not a bill of ${matchingBillingParty.name}.`);
+      }
     }
 
     const amount = amountRaw === "" ? NaN : Number(amountRaw);
@@ -252,6 +274,7 @@ export async function parseAndValidateCreditNoteUpload(
       deduction: Number.isNaN(deduction) ? 0 : deduction,
       gstPercentage,
       remarks,
+      billNumbers,
     };
 
     // Only run the shared schema check once the row's own basic checks

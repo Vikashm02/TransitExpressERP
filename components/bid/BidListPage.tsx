@@ -8,6 +8,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
+import { Gavel } from "lucide-react";
+
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import { Button } from "@/components/ui/button";
@@ -272,6 +274,12 @@ function BidListPageInner() {
       <PageHeader
         title="Bid Management"
         buttonText="New Bid"
+        icon={Gavel}
+        stats={[
+          { label: "All bids", value: bids.length },
+          ...["Live", "Won", "Lost"].map((status) => ({ label: status, value: bids.filter((bid) => bid.status === status).length })),
+        ]}
+        loading={loading && bids.length === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
       />
@@ -351,7 +359,7 @@ function BidListPageInner() {
         ]}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="erp-panel grid grid-cols-2 gap-3 p-3 lg:grid-cols-4">
         <FormField label="Pickup contains" htmlFor="bid-filter-pickup">
           <Input
             id="bid-filter-pickup"

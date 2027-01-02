@@ -44,8 +44,8 @@ export default function CustomerTable({
   sortByLrs = false,
 }: CustomerTableProps) {
   const columns: DataTableColumn<CustomerRecord>[] = [
-    { key: "code", header: "Code", sortable: true, width: "10%" },
     { key: "name", header: "Customer", sortable: true, className: "font-medium" },
+    { key: "code", header: "Code", sortable: true, width: "10%" },
     { key: "gst", header: "GST" },
     { key: "mobile", header: "Mobile" },
     { key: "city", header: "City", sortable: true },
@@ -85,6 +85,7 @@ export default function CustomerTable({
       columns={columns}
       data={customers}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.id, name: row.name })}
       loading={loading}
       emptyTitle="No customers found"
       emptyDescription="Add your first customer to get started."

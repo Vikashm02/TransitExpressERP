@@ -1,17 +1,10 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import {
-  ArrowLeft,
-  Building2,
-  MessageSquareText,
-  Plus,
-  Search,
-  UserRound,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Building2, MessageSquareText, Plus, Search, UserRound, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -550,18 +543,11 @@ function SupplierIntelligencePageInner() {
 
   return (
     <div className="flex min-h-0 flex-col gap-5">
-      <header className="space-y-1.5 border-b border-border/60 pb-4">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary/80">
-          Relationship memory
-        </p>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-          Supplier Intelligence
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          Capture conversation memory with organizations and contacts. Meeting
-          context is recorded separately from any later interpretation.
-        </p>
-      </header>
+      <PageHeader
+        title="Supplier Intelligence"
+        subtitle="Keep a record of conversations with organizations and contacts."
+        icon={MessageSquareText}
+      />
 
       <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:items-start">
         {/* Context panel — sticky on desktop so it stays put while the right column scrolls */}

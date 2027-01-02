@@ -7,6 +7,9 @@ import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
+import { PackageSearch } from "lucide-react";
+
+import { createdStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import SearchToolbar from "@/components/common/SearchToolbar";
@@ -176,6 +179,9 @@ export default function AsnListPage() {
       <PageHeader
         title="ASN Creation"
         buttonText="Create ASN"
+        icon={PackageSearch}
+        stats={createdStats("ASNs", asns, new Date())}
+        loading={loading && asns.length === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
       />

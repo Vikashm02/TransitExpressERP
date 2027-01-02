@@ -6,6 +6,9 @@ import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
+import { IdCard } from "lucide-react";
+
+import { statusStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -165,6 +168,9 @@ export default function DriverListPage() {
       <PageHeader
         title="Driver Master"
         buttonText="Add Driver"
+        icon={IdCard}
+        stats={statusStats("Drivers", drivers)}
+        loading={loading && drivers.length === 0}
         onAdd={handleAdd}
       />
 

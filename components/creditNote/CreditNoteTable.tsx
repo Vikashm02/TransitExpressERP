@@ -6,6 +6,7 @@ import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import RelativeCreatedTime from "@/components/common/RelativeCreatedTime";
 import type { CreditNoteRecord } from "@/components/services/creditNote.service";
 import { canStaffEditRecord } from "@/lib/editWindow";
+import { fullMoney } from "@/lib/shortMoney";
 
 interface CreditNoteTableProps {
   creditNotes: CreditNoteRecord[];
@@ -36,28 +37,44 @@ export default function CreditNoteTable({
   isAdmin = true,
 }: CreditNoteTableProps) {
   const columns: DataTableColumn<CreditNoteRecord>[] = [
-    { key: "creditNoteNumber", header: "Credit Note No.", sortable: true, className: "font-medium" },
+    { key: "creditNoteNumber", header: "Credit Note No.", sortable: true, className: "font-semibold whitespace-nowrap" },
+    { key: "billingPartyName", header: "Billing Party", sortable: true, mobile: "full" },
     { key: "noteDate", header: "Date", sortable: true },
-    { key: "billingPartyName", header: "Billing Party" },
+    {
+      key: "billNumbers",
+      header: "Against Bill",
+      sortable: true,
+      sortAccessor: (row) => row.billNumbers[0] ?? "",
+      mobile: "full",
+      render: (row) =>
+        row.billNumbers.length > 0 ? (
+          <span className="flex flex-wrap gap-1">
+            {row.billNumbers.map((number) => (
+              <span key={number} className="rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary tabular-nums">
+                {number}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="text-sm font-normal text-muted-foreground">Not added</span>
+        ),
+    },
     {
       key: "amount",
-      header: "Amount",
+      header: "Amount received",
       align: "right",
       sortable: true,
-      render: (row) => `₹ ${row.amount.toFixed(2)}`,
+      mobile: "summary",
+      className: "font-semibold whitespace-nowrap tabular-nums",
+      render: (row) => fullMoney(row.amount),
     },
     {
       key: "deduction",
-      header: "Discount/Deduction",
+      header: "Deduction",
       align: "right",
-      render: (row) => `₹ ${row.deduction.toFixed(2)}`,
-    },
-    {
-      key: "netAmount",
-      header: "Net Credit",
-      align: "right",
-      sortable: true,
-      render: (row) => `₹ ${row.netAmount.toFixed(2)}`,
+      mobile: "summary",
+      className: "whitespace-nowrap tabular-nums",
+      render: (row) => (row.deduction > 0 ? fullMoney(row.deduction) : null),
     },
     {
       key: "created_at",
@@ -73,9 +90,10 @@ export default function CreditNoteTable({
       columns={columns}
       data={creditNotes}
       rowKey={(row) => row.id}
+      avatar={(row) => ({ id: row.billingPartyId, name: row.billingPartyName })}
       loading={loading}
       emptyTitle="No credit notes found"
-      emptyDescription="Create a Credit Note against a Billing Party to record a deduction/discount."
+      emptyDescription="Create a Credit Note when a party pays, or choose All above."
       emptyIcon={FileMinus2}
       sortable
       defaultSort={{ key: "noteDate", direction: "desc" }}

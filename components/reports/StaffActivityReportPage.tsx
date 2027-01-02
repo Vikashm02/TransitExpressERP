@@ -241,8 +241,7 @@ export default function StaffActivityReportPage() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Operations Intelligence"
-        buttonText=""
-        showAddButton={false}
+        icon={Activity}
         subtitle="Productivity, first-time accuracy, draft health, and edit audit — by the person who actually did the work."
       />
 

@@ -30,6 +30,8 @@ interface CreditNoteRow {
   gst_percentage: number;
   gst_amount: number;
   remarks: string;
+  /** Migration 141. */
+  bill_numbers?: string[] | null;
   created_at?: string;
   billing_parties?: { name: string } | { name: string }[] | null;
 }
@@ -52,6 +54,7 @@ function fromRow(row: CreditNoteRow): CreditNoteRecord {
     gstPercentage: row.gst_percentage,
     gstAmount: row.gst_amount,
     remarks: row.remarks,
+    billNumbers: row.bill_numbers ?? [],
     created_at: row.created_at,
   };
 }
@@ -155,6 +158,7 @@ export async function createCreditNote(
       gst_percentage: values.gstPercentage,
       gst_amount: gstAmount,
       remarks: values.remarks,
+      bill_numbers: values.billNumbers,
     })
     .select("*, billing_parties(name)")
     .single();
@@ -166,7 +170,7 @@ export async function createCreditNote(
 
 /* ==========================================================
    UPDATE CREDIT NOTE
-   (Billing Party, Date, Amount, Deduction, GST, Remarks are editable —
+   (Billing Party, Bill Numbers, Date, Amount, Deduction, GST, Remarks are editable —
    `credit_note_number` is intentionally frozen and never re-sent here,
    even if the Billing Party changes, so an already-issued number never
    silently changes its prefix.)
@@ -189,6 +193,7 @@ export async function updateCreditNote(id: number, values: CreditNote): Promise<
       gst_percentage: values.gstPercentage,
       gst_amount: gstAmount,
       remarks: values.remarks,
+      bill_numbers: values.billNumbers,
     })
     .eq("id", id)
     .select("*, billing_parties(name)")

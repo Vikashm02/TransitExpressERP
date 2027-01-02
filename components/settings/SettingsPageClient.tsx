@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { Megaphone, BellRing, RadioTower } from "lucide-react";
+import { BellRing, Megaphone, RadioTower, Settings } from "lucide-react";
 
 import PageHeader from "@/components/ui/PageHeader";
 import FormField from "@/components/ui/FormField";
@@ -195,7 +195,7 @@ export default function SettingsPageClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" buttonText="" showAddButton={false} />
+      <PageHeader title="Settings" icon={Settings} />
 
       <div className="flex flex-wrap gap-2">
         <Button

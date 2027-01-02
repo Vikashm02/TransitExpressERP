@@ -6,8 +6,9 @@ import { matchesListSearch } from "@/lib/listSearch";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
-import { FileDown, Upload } from "lucide-react";
+import { FileDown, PackageCheck, Upload } from "lucide-react";
 
+import { createdStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import LearningPageChrome from "@/components/help/LearningPageChrome";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -282,6 +283,9 @@ export default function PodListPage() {
       <PageHeader
         title="POD Entry"
         buttonText="Add POD"
+        icon={PackageCheck}
+        stats={createdStats("PODs", pods, new Date())}
+        loading={loading && pods.length === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
       />

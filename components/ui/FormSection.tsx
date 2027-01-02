@@ -20,8 +20,8 @@ export default function FormSection({
 }: FormSectionProps) {
   return (
     <section className={cn("erp-panel overflow-hidden", className)}>
-      <div className="flex items-start justify-between gap-4 border-b border-border/80 bg-surface-muted/50 px-4 py-3.5 sm:px-6 sm:py-4">
-        <div className="min-w-0 border-l-2 border-primary pl-3">
+      <div className="flex items-start justify-between gap-4 border-b border-border/80 px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="min-w-0 border-l-[3px] border-primary pl-3">
           <h2 className="font-heading text-base font-semibold tracking-tight text-foreground sm:text-lg">
             {title}
           </h2>

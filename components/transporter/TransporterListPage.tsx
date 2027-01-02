@@ -6,6 +6,9 @@ import { matchesListSearch } from "@/lib/listSearch";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
+import { Handshake } from "lucide-react";
+
+import { statusStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -166,6 +169,9 @@ export default function TransporterListPage() {
       <PageHeader
         title="Transporter Master"
         buttonText="Add Transporter"
+        icon={Handshake}
+        stats={statusStats("Transporters", transporters)}
+        loading={loading && transporters.length === 0}
         onAdd={handleAdd}
       />
 

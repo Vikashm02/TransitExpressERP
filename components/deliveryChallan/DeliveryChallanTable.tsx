@@ -47,9 +47,9 @@ export default function DeliveryChallanTable({
       sortable: true,
       render: (row) => Number(row.qty).toFixed(3),
     },
-    { key: "poNumber", header: "PO No", sortable: true },
+    { key: "poNumber", header: "PO No", sortable: true, className: "whitespace-nowrap" },
     { key: "hsn", header: "HSN", sortable: true },
-    { key: "dcNumber", header: "DC No", sortable: true, render: (row) => row.dcNumber || "—" },
+    { key: "dcNumber", header: "DC No", sortable: true, className: "whitespace-nowrap", render: (row) => row.dcNumber || "—" },
     {
       key: "created_at",
       header: "Created",

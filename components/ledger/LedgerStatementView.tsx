@@ -4,6 +4,7 @@ import { format, parseISO } from "date-fns";
 
 import type { LedgerStatement } from "@/components/services/ledger.service";
 import type { CompanyRecord } from "@/components/services/company.service";
+import { againstBillText } from "@/lib/creditNoteBills";
 import { shortMoney } from "@/lib/shortMoney";
 import styles from "./LedgerStatement.module.css";
 
@@ -166,7 +167,12 @@ export default function LedgerStatementView({
             statement.rows.map((row, index) => (
               <tr key={index} className={styles.entryRow}>
                 <td className={styles.entryDate}>{formatDate(row.date)}</td>
-                <td className={styles.particulars}>{row.particulars}</td>
+                <td className={styles.particulars}>
+                  {row.particulars}
+                  {row.billNumbers && row.billNumbers.length > 0 && (
+                    <span className={styles.againstBill}>{againstBillText(row.billNumbers)}</span>
+                  )}
+                </td>
                 <td className={styles.reference}>{row.reference}</td>
                 <td data-label="Debit" className={`${styles.right} ${row.debit > 0 ? styles.debit : styles.muted}`}>
                   {row.debit > 0 ? money(row.debit) : "—"}

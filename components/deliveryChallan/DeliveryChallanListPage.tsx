@@ -8,6 +8,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getUserFacingError } from "@/lib/errors/getUserFacingError";
 
+import { ClipboardList } from "lucide-react";
+
+import { createdStats } from "@/lib/pageStats";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchToolbar from "@/components/common/SearchToolbar";
 import DeliveryChallanDialog, {
@@ -275,6 +278,9 @@ export default function DeliveryChallanListPage() {
       <PageHeader
         title="Delivery Challan"
         buttonText="Create Delivery Challan"
+        icon={ClipboardList}
+        stats={createdStats("Challans", challans, new Date())}
+        loading={loading && challans.length === 0}
         onAdd={handleAdd}
         showAddButton={canCreate}
       />

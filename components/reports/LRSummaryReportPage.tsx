@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Download, FileText, Share2 } from "lucide-react";
@@ -114,12 +115,11 @@ export default function LRSummaryReportPage() {
 
   return (
     <div className="space-y-6">
-      <div className="print:hidden">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">LR Summary by Billing Party</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Total, Billed, and Unbilled LRs for every Billing Party.
-        </p>
-      </div>
+      <PageHeader
+        title="LR Summary by Billing Party"
+        subtitle="Total, Billed, and Unbilled LRs for every Billing Party."
+        icon={FileText}
+      />
 
       <div className="print:hidden space-y-5 rounded-xl border bg-card p-6 shadow-sm">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
